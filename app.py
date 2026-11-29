@@ -24,6 +24,8 @@ from pathlib import Path
 
 from flask import Flask, jsonify, request, send_from_directory
 
+from avonbrook.triage import try_ocr
+
 ROOT = Path(__file__).resolve().parent
 OUT, DEMO, STATIC = ROOT / "out", ROOT / "demo", ROOT / "static"
 TRIAGE = Path.home() / "Downloads" / "99_Misc_triage"
@@ -177,36 +179,6 @@ def extract_text(name, data):
         return "", meta
     # .txt .csv .edi .ics or unknown -> try utf-8
     return data.decode("utf-8", errors="replace")[:4000], meta
-
-
-OCR_VENV = Path.home() / ".cache" / "avonbrook-ocr-venv" / "bin" / "python"
-
-
-def try_ocr(data, sfx):
-    """Optional: macOS Vision OCR if the side venv exists (see pdf skill)."""
-    if not OCR_VENV.exists() or sfx not in (".jpg", ".jpeg", ".png"):
-        return None
-    try:
-        with tempfile.NamedTemporaryFile(suffix=sfx, delete=False) as f:
-            f.write(data)
-            tmp = f.name
-        out = subprocess.run(
-            [str(OCR_VENV), "-c", (
-                "from Foundation import NSURL\n"
-                "from Quartz import CGImageSourceCreateWithURL, CGImageSourceCreateImageAtIndex\n"
-                "from Vision import VNImageRequestHandler, VNRecognizeTextRequest\n"
-                f"import sys,pathlib\np=pathlib.Path({tmp!r})\n"
-                "u=NSURL.fileURLWithPath_(str(p))\n"
-                "s=CGImageSourceCreateWithURL(u,None)\ncg=CGImageSourceCreateImageAtIndex(s,0,None)\n"
-                "h=VNImageRequestHandler.alloc().initWithCGImage_options_(cg,None)\n"
-                "r=VNRecognizeTextRequest.alloc().init()\nr.setRecognitionLanguages_(['en-US','fr-CA','fr-FR'])\n"
-                "h.performRequests_error_([r],None)\n"
-                "print('\\n'.join(o.topCandidates_(1)[0].string() for o in r.results() if o.topCandidates_(1)))"
-            )], capture_output=True, text=True, timeout=60)
-        Path(tmp).unlink(missing_ok=True)
-        return out.stdout.strip() or None
-    except Exception:
-        return None
 
 
 # ------------------------------------------------------------------ classifier
@@ -365,8 +337,12 @@ def state():
             coll = json.loads(idx.read_text())
         except Exception:
             pass
+    inbox = OUT / "ingest" / "inbox"
+    staged = sum(1 for p in inbox.rglob("*") if p.is_file()) if inbox.exists() else 0
     return jsonify({"collections": coll, "verified_count": len(v), "llm": llm,
-                    "discrepancies": len(discs), "here": f"http://{lan_ip()}:{PORT}"})
+                    "discrepancies": len(discs), "here": f"http://{lan_ip()}:{PORT}",
+                    "ingest": {"staged_files": staged,
+                               "built": (ROOT / "demo_ingest" / "index.html").exists()}})
 
 
 @app.get("/api/collection/<kind>")
@@ -410,16 +386,66 @@ def classify_files():
         files.extend(request.files.getlist(k))
     if not files and request.content_type and "multipart" not in request.content_type.lower():
         return jsonify([{"error": "send files as multipart/form-data"}]), 400
+    stage = request.form.get("stage") == "1"
+    inbox = OUT / "ingest" / "inbox"
     for fs in files:
         data = fs.read()
         if len(data) > 40 * 1024 * 1024:
             results.append({"name": fs.filename, "error": "file too large (>40MB)"})
             continue
+        if stage:  # preserve dropped folder structure for the full-build step
+            rel = "/".join(p for p in (fs.filename or fs.name or "file").replace("\\", "/").split("/")
+                           if p not in ("", ".", ".."))
+            if rel:
+                dst = inbox / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_bytes(data)
         try:
             results.append(analyze(fs.filename, data))
         except Exception as e:
             results.append({"name": fs.filename, "error": f"{type(e).__name__}: {e}"})
     return jsonify(results)
+
+
+@app.post("/api/build")
+def build_dropped_folder():
+    """Triage the staged dropped folder and run the FULL pipeline against it:
+    manifest + OCR -> collections -> CUSMA tracker + passport pages -> demo_ingest/."""
+    ws = OUT / "ingest"
+    inbox = ws / "inbox"
+    n = sum(1 for p in inbox.rglob("*") if p.is_file()) if inbox.exists() else 0
+    if n == 0:
+        return jsonify({"ok": False, "err": "nothing staged yet - drop a folder first (drops stage automatically)"}), 400
+    t = subprocess.run([IS_SUBPROCESS_PY, "-m", "avonbrook.triage", "--data", str(inbox),
+                        "--out", str(ws / "triage"), "--filter", str(ws / "staged_filter")],
+                       cwd=str(ROOT), capture_output=True, text=True, timeout=1800)
+    if t.returncode != 0:
+        return jsonify({"ok": False, "stage": "triage", "err": ((t.stderr or t.stdout) or "")[-600:]})
+    p = subprocess.run([IS_SUBPROCESS_PY, str(ROOT / "run.py"), "--data", str(inbox),
+                        "--triage", str(ws / "triage"), "--filter", str(ws / "staged_filter"),
+                        "--out", str(ROOT / "out_ingest"), "--demo", str(ROOT / "demo_ingest")],
+                       cwd=str(ROOT), capture_output=True, text=True, timeout=1800)
+    tail = "\n".join((p.stdout or p.stdout or "").splitlines()[-8:])
+    summary = {}
+    sf = ws / "triage" / "summary.json"
+    if sf.exists():
+        try:
+            summary = json.loads(sf.read_text())
+        except Exception:
+            pass
+    ok = p.returncode == 0
+    return jsonify({
+        "ok": ok, "stage": "pipeline" if ok else "pipeline-failed", "files": n,
+        "triage": summary, "log": tail if ok else ((p.stderr or "")[-400:] or tail),
+        "links": {"index": "/demo_ingest/index.html",
+                  "passport": "/demo_ingest/amb230_passport.html",
+                  "tracker": "/demo_ingest/cusma_tracker.html"},
+    })
+
+
+@app.get("/demo_ingest/<path:p>")
+def demo_ingested(p):
+    return send_from_directory(ROOT / "demo_ingest", p)
 
 
 @app.post("/api/rerun")

@@ -3,5 +3,7 @@ __pycache__/
 *.pyc
 .DS_Store
 out/
+out_ingest/
 demo/evidence/
+demo_ingest/evidence/
 .env

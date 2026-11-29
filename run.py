@@ -93,7 +93,8 @@ def main():
                                 [c for c in coll["cert"] if c.get("cert_type", "").startswith(("welding", "iso"))])
     discs = graph.run_checks(focus, products, coll["tracker_input"],
                              coll["cert"], coll["edi_doc"], coll["mill_cert"],
-                             coll["cert"], [ *coll["ap_entry"] ], data, manifest)
+                             coll["cert"], [ *coll["ap_entry"] ], data, manifest,
+                             dupes_path=Path(args.triage).expanduser() / "duplicates.txt")
     print(f"[3] discrepancy checks: {len(discs)} findings")
 
     # ---- Stage 4/5: write collections, JSON records, demo pages

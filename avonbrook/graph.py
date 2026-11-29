@@ -189,7 +189,7 @@ def build_dpp_amb230(products, bom_lines, dpp_draft_rows, plant_certs):
 
 # ------------------------------------------------------------------ checks
 def run_checks(products, all_products, tracker_inputs, cusma_certs, edi_docs, mtrs,
-               plant_certs, ap_entries, data_root, manifest):
+               plant_certs, ap_entries, data_root, manifest, dupes_path=None):
     out = []
 
     def disc(title, severity, finding, actions, sources):
@@ -291,9 +291,13 @@ def run_checks(products, all_products, tracker_inputs, cusma_certs, edi_docs, mt
              ["03_Purchasing/Alumarel_FR/Lettre_renouvelement_ISO_reporte.pdf",
               "03_Purchasing/AP/Approved_Supplier_List_2025-11.xlsx"])
 
-    # 9. md5-identical duplicate file at archive root
-    dupes = Path(data_root).parent / "99_Misc_triage" / "duplicates.txt"
-    if dupes.exists() and "Equipment_List_2026" in dupes.read_text():
+    # 9. md5-identical duplicate file(s) in the corpus
+    candidates = [p for p in (dupes_path,
+                              Path(dupes_path) / "duplicates.txt",
+                              Path(data_root).parent / "99_Misc_triage" / "duplicates.txt",
+                              Path(data_root).parent / "triage" / "duplicates.txt") if p]
+    dupes = next((Path(p) for p in candidates if Path(p).exists() and ("duplicates.txt" in str(p) or p.is_file())), None)
+    if dupes and "Equipment_List_2026" in dupes.read_text():
         disc("Byte-identical duplicate in the archive root", "low",
              "Copy_of_Equipment_List_2026.xlsx is byte-identical to 01_Company/Equipment/Equipment_List_2026.xlsx.",
              "Keep the original as the winner; record the copy as history.",

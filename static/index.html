@@ -33,9 +33,16 @@
     <p class="meta">PDF, XLSX, DOCX, EML, EDI, CSV, TXT, JPG/PNG (scans OCR'd if the OCR helper is installed).
        Drag &amp; drop, or tap to pick. Nothing leaves this machine.</p>
     <div id="dropzone" tabindex="0">
-      <div class="dz-inner">Drop documents here<br><span class="meta">or tap to browse</span></div>
+      <div class="dz-inner">Drop documents — or a whole folder — here<br><span class="meta">or tap to browse (multi-select works on phones)</span></div>
       <input type="file" id="fileinput" multiple accept=".pdf,.xlsx,.xlsm,.docx,.eml,.edi,.csv,.txt,.ics,.jpg,.jpeg,.png">
     </div>
+    <div id="progress" class="progress"><div class="fill"></div><span class="lbl"></span></div>
+    <div id="rollup" class="chips rollup"></div>
+    <div class="row" style="margin-top:14px">
+      <button id="build" class="btn">Build certifications from this folder</button>
+      <span class="meta" id="buildmeta"></span><span class="meta" id="stagedinfo"></span>
+    </div>
+    <div id="buildout" class="parts" style="display:none"></div>
     <div id="results"></div>
   </section>
 

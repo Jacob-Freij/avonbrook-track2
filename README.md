@@ -32,13 +32,27 @@ scan the QR).
 .venv/bin/python app.py --port 9000     # custom port
 ```
 
-Drop files on the page (works on a phone via the QR, on the same Wi-Fi): the
-pipeline classifies them, explains their relevancy in plain words, and
-cross-references part numbers against the evidence graph (which AMB input a
-supplier document evidences). The Collections review tab lets a human flip
-`verified` on any record — written to disk with reviewer name and timestamp,
-per the sponsor's human-in-the-loop requirement. "Re-run full pipeline"
-rebuilds everything live in ~1s.
+Drop files **or a whole folder** on the page (works from a phone via the QR, same
+Wi-Fi; folder drops need Chrome/Edge/Safari on desktop, multi-select works
+everywhere). The pipeline classifies each file, explains its relevancy in plain
+words, cross-references part numbers against the evidence graph, and shows a
+batch rollup: CUSMA evidence / EU Passport / ISO 9001 (Track 3) / supplier
+certificates / engineering / scans-OCR-queue / duplicates / noise / PII.
+
+**"Build certifications from this folder"** then runs the FULL pipeline over the
+dropped folder — triage + OCR of scans → typed collections → CUSMA tracker +
+AM-230 passport pages in `demo_ingest/` (~20s for the 193-file example room;
+reproduces the same findings). The main `demo/` pages built from the complete
+data room stay untouched for comparison — a nice before/after in the demo.
+
+The Collections review tab lets a human flip `verified` on any record —
+written to disk with reviewer name and timestamp, per the sponsor's
+human-in-the-loop requirement. "Re-run full pipeline" rebuilds the default
+corpus live in ~1s.
+
+Any folder of messy documents works: `avonbrook/triage.py` builds the manifest
+from scratch (macOS Vision OCR for scans when the helper venv exists, honest
+"needs OCR" flags otherwise).
 
 
 ## Stages

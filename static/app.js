@@ -1,7 +1,12 @@
-/* Avonbrook pipeline web app - vanilla JS, no build step. */
+/* Avonbrook pipeline web app - vanilla JS, no build step.
+   Handles: file OR folder drops (recursive), chunked classification with
+   progress, a batch rollup ("sorted into"), and full-folder rebuild. */
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc2attr = (s) => esc(s).replace(/'/g, "%27");
 let reviewer = localStorage.getItem("avb-reviewer") || "";
+let batch = [];        // current dropped-batch results
+let activeGroup = null;
 
 function askName() {
   if (!reviewer) {
@@ -10,22 +15,181 @@ function askName() {
   }
   return reviewer;
 }
+const api = (p, o) => fetch(p, o).then(r => r.json());
 
-async function api(path, opts) {
-  const r = await fetch(path, opts);
-  return r.json();
+/* ------------------------------------------------ folder-aware file collection */
+function collectFromDataTransfer(dt) {
+  const items = dt.items ? Array.from(dt.items) : [];
+  const out = [];
+  const seen = new Set();
+
+  function walk(entry, prefix) {
+    return new Promise(res => {
+      if (!entry) return res();
+      if (entry.isFile) {
+        entry.file(f => {
+          const rel = prefix + f.name;
+          if (!seen.has(rel)) { seen.add(rel); f.relpath = rel; out.push(f); }
+          res();
+        }, () => res());
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        const all = [];
+        const readNext = () => reader.readEntries(async ents => {
+          if (!ents.length) {
+            await Promise.all(all.map(e => walk(e, prefix + entry.name + "/")));
+            res();
+          } else { all.push(...ents); readNext(); }
+        }, () => res());
+        readNext();
+      } else res();
+    });
+  }
+
+  const entries = items.map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  return Promise.all(entries.map(e => walk(e, ""))).then(() => out);
 }
 
+/* --------------------------------------------------- chunked classify + stage */
+async function classifyBatch(files) {
+  if (!files.length) {
+    $("#results").innerHTML = `<div class="meta">nothing readable in that drop (folder drops work in Chrome, Edge and Safari; multi-select works everywhere)</div>`;
+    return;
+  }
+  askName();
+  const total = files.length;
+  const CHUNK = 8;
+  $("#progress").style.display = "block";
+  for (let i = 0; i < files.length; i += CHUNK) {
+    const group = files.slice(i, i + CHUNK);
+    const fd = new FormData();
+    for (const f of group) fd.append("files", f, f.relpath || f.name);
+    fd.append("stage", "1");
+    let res;
+    try {
+      res = await api("/api/classify", { method: "POST", body: fd });
+    } catch (e) {
+      res = group.map(f => ({ name: f.relpath || f.name, error: String(e) }));
+    }
+    batch.push(...(Array.isArray(res) ? res : [{ name: "?", error: (res && res.error) || "bad response" }]));
+    const done = Math.min(batch.length, total);
+    $("#progress .fill").style.width = `${Math.min(100, Math.round(100 * done / total))}%`;
+    $("#progress .lbl").textContent = `${done} / ${total} documents sorted…`;
+    renderRollup(); renderResults();
+  }
+  $("#progress .lbl").textContent = `${batch.length} documents sorted — category summary below`;
+  renderRollup();
+  loadState();
+}
+
+function groupOf(r) {
+  const c = r.category || "";
+  const tags = r.tags || [];
+  if (c.includes("PII")) return "PII — excluded (governance)";
+  if (c.includes("noise")) return "Noise / personal — parked";
+  if (c.includes("MTR")) return "Origin proof (mill certs)";
+  if (c.includes("REFUSAL") || c.includes("certification of origin") ||
+      c.includes("trade compliance") || c.includes("invoice") || c.includes("purchase order")) return "CUSMA evidence";
+  if (c.includes("supplier certificate")) return "Supplier certificates — both tracks";
+  if (c.includes("DPP")) return "EU Product Passport";
+  if (c.includes("Track 3") || c.includes("quality")) return "ISO 9001 (Track 3)";
+  if (c.includes("BOM")) return "Engineering BOM";
+  if (c.includes("image") || c.includes("scan") || r.needs_ocr) return "Scans — OCR queue";
+  if (r.duplicate_of || tags.includes("duplicate")) return "Duplicates";
+  return "Context / other";
+}
+const GROUP_ORDER = ["CUSMA evidence", "Origin proof (mill certs)", "Supplier certificates — both tracks",
+  "EU Product Passport", "ISO 9001 (Track 3)", "Engineering BOM", "Context / other",
+  "Scans — OCR queue", "Duplicates", "Noise / personal — parked", "PII — excluded (governance)"];
+
+function renderRollup() {
+  const counts = {};
+  batch.forEach(r => { const g = groupOf(r); counts[g] = (counts[g] || 0) + 1; });
+  const dupCount = batch.filter(r => r.duplicate_of).length;
+  $("#rollup").innerHTML =
+    `<span class="meta">Sorted into:</span>` +
+    GROUP_ORDER.filter(g => counts[g]).map(g =>
+      `<span class="chip ${activeGroup === g ? "active" : ""} ${/PII/.test(g) ? "bad" : (/Noise/.test(g) ? "noise" : (/Scans|Dup/.test(g) ? "warn" : "t2"))}" onclick="filterGroup('${g.replace(/'/g, "\\'")}')">${esc(g)}: ${counts[g]}</span>`).join("") +
+    (dupCount ? `<span class="meta">· ${dupCount} byte-duplicate(s) flagged</span>` : "") +
+    (batch.length ? `<span class="meta">· click a category to filter</span>` : "");
+}
+
+function filterGroup(g) {
+  activeGroup = activeGroup === g ? null : g;
+  renderRollup(); renderResults();
+}
+
+function resultCard(r) {
+  const chips = [
+    `<span class="chip ${/PII|noise/i.test(r.category) ? (/PII/.test(r.category) ? "bad" : "noise") : "t2"}">${esc(r.category || "?")}</span>`,
+    ...(r.tags || []).filter(t => !["pii", "noise"].includes(t)).map(t => `<span class="chip">${esc(t)}</span>`),
+    r.duplicate_of ? `<span class="chip warn">duplicate of ${esc(r.duplicate_of[0])}</span>` : "",
+    r.needs_ocr ? `<span class="chip warn">needs OCR</span>` : "",
+    r.ocr ? `<span class="chip ok">OCR'd</span>` : "",
+  ].filter(Boolean).join("");
+  const parts = (r.part_matches || []).map(p =>
+    `• ${esc(p.part)}${p.used_in ? ` → ${esc(p.used_in)} (${esc(p.supplier)}, origin ${esc(p.origin)})` : ` — ${esc(p.note || "")}`
+    }`).join("<br>");
+  return `
+    <div class="res">
+      <div class="topline"><span class="name">${esc(r.name)}</span><span class="conf">${((r.size || 0) / 1024).toFixed(0)} KB · conf ${esc(r.confidence ?? "-")}</span></div>
+      <div class="chips">${chips}</div>
+      ${r.supplier_or_customer ? `<div class="meta">${esc(r.supplier_or_customer)}</div>` : ""}
+      <div class="verdict">${esc(r.error || r.verdict)}</div>
+      ${r.doc_numbers?.length ? `<div class="meta">doc numbers: ${esc(r.doc_numbers.join(", "))}</div>` : ""}
+      ${parts ? `<div class="parts">${parts}</div>` : ""}
+      <div class="snippet">${esc(r.snippet)}</div>
+      <div class="foot"><label class="verify"><input type="checkbox" onchange="toggleVerify(this,'drop-${esc(r.verify_key || r.md5 || r.name)}')"> mark reviewed</label></div>
+    </div>`;
+}
+
+function renderResults() {
+  const list = activeGroup ? batch.filter(r => groupOf(r) === activeGroup) : batch;
+  $("#results").innerHTML = list.map(r => (r.error && !r.category)
+    ? `<div class="err">${esc(r.name)}: ${esc(r.error)}</div>` : resultCard(r)).join("") ||
+    `<div class="meta">drop something to see results</div>`;
+}
+
+/* --------------------------------------------------------------- full rebuild */
+async function buildFolder() {
+  $("#build").disabled = true;
+  $("#buildmeta").textContent = "building… (triage + OCR of scans + full pipeline; a minute or two for a big folder)";
+  const res = await api("/api/build", { method: "POST" });
+  $("#build").disabled = false;
+  const box = $("#buildout");
+  box.style.display = "block";
+  if (!res.ok) {
+    $("#buildmeta").textContent = "build failed";
+    box.innerHTML = `<span class="err">${esc(res.err || "unknown error")}</span>`;
+    return;
+  }
+  $("#buildmeta").textContent = `built from ${res.files} documents`;
+  const t = res.triage || {};
+  box.innerHTML = `
+    <div class="meta">triage: ${esc(t.files ?? res.files)} files · OCR'd ${esc(t.ocr_texts ?? 0)} scans · buckets ${esc(JSON.stringify(t.buckets || {}))}</div>
+    <pre class="runout" style="display:block">${esc(res.log || "")}</pre>
+    <div class="badges">
+      <a class="btn" href="${res.links.index}" target="_blank">Open the built demo</a>
+      <a class="btn" href="${res.links.passport}" target="_blank">Passport (built)</a>
+      <a class="btn" href="${res.links.tracker}" target="_blank">CUSMA tracker (built)</a>
+      <a class="btn ghost" href="/demo_ingest/pipeline_report.json" target="_blank">Pipeline report</a>
+    </div>`;
+  loadState();
+}
+
+/* ----------------------------------------------------- collections review UI */
 async function loadState() {
   const s = await api("/api/state");
   const bits = [];
   for (const [k, v] of Object.entries(s.collections || {})) bits.push(`${k}: ${v}`);
+  $("#stagedinfo").textContent = s.ingest
+    ? `· dropped-folder workspace: ${s.ingest.staged_files} staged${s.ingest.built ? " · certifications built" : ""}` : "";
   $("#state-line").textContent =
-    `Collections: ${bits.join(" · ")} — discrepancies flagged: ${s.discrepancies} — human-approved: ${s.verified_count} — LLM: ${s.llm}`;
+    `Collections: ${bits.join(" · ")} — discrepancies: ${s.discrepancies} — human-approved: ${s.verified_count} — LLM: ${s.llm}`;
   $("#here").textContent = s.here || "";
   const sel = $("#kind");
-  sel.innerHTML = Object.keys(s.collections || {})
-    .sort().map(k => `<option value="${esc(k)}">${esc(k)} (${s.collections[k]})</option>`).join("");
+  sel.innerHTML = Object.keys(s.collections || {}).sort()
+    .map(k => `<option value="${esc(k)}">${esc(k)} (${s.collections[k]})</option>`).join("");
   if (sel.value) loadCollection();
 }
 
@@ -37,11 +201,11 @@ async function loadCollection() {
   $("#count").textContent = `${list.length} / ${recs.length} shown`;
   $("#records").innerHTML = list.slice(0, 200).map(r => {
     const keyFields = {
-      invoice: `doc ${esc(r.doc_no) ?? "—"}`, purchase_order: `PO ${esc(r.po_no) ?? "—"}`,
-      bom_line: `${esc(r.input_pn)} → ${esc(r.parent)}`, tracker_input: esc(r.input_pn),
-      cert: esc(r.cert_type), email: esc(r.subject || ""), edi_doc: esc(r.po_no),
-      mill_cert: `heat ${esc(r.heat_no)}`, ap_entry: esc(r.reference || ""),
-      dpp_draft_row: esc(r.field_label), cost_row: esc(r.part), sec232_row: esc(r.part),
+      invoice: `doc ${r.doc_no || "—"}`, purchase_order: `PO ${r.po_no || "—"}`,
+      bom_line: `${r.input_pn} → ${r.parent}`, tracker_input: r.input_pn,
+      cert: r.cert_type, email: r.subject || "", edi_doc: r.po_no,
+      mill_cert: `heat ${r.heat_no}`, ap_entry: r.reference || "",
+      dpp_draft_row: r.field_label, cost_row: r.part, sec232_row: r.part,
     }[r.kind] || "";
     return `
     <div class="rec">
@@ -49,16 +213,15 @@ async function loadCollection() {
       <div class="src">${esc(r.source)}</div>
       <div class="foot">
         <label class="verify ${r.verified ? "verified" : ""}">
-          <input type="checkbox" ${r.verified ? "checked" : ""} onchange="toggleVerify(this,'${esc(r.verify_key)}')"> ${r.verified ? "verified" : "mark verified"}
+          <input type="checkbox" ${r.verified ? "checked" : ""} onchange="toggleVerify(this,'${esc2attr(r.verify_key)}')"> ${r.verified ? "verified" : "mark verified"}
         </label>
-        <a class="src" href="/demo/evidence/${esc(bucket(r.source))}/${esc(r.source.split('#')[0])}" target="_blank">open source</a>
+        <a class="src" href="/demo/evidence/${bucket(r.source)}/${esc2attr(r.source.split("#")[0])}" target="_blank">open source</a>
       </div>
     </div>`;
   }).join("") || `<div class="meta">no records match</div>`;
 }
 
 function bucket(src) {
-  // mirror of the triage bucket map: route the demo evidence link by top folder
   const p = String(src);
   if (p.startsWith("06_Quality") || p.startsWith("ty/")) return "02_TRACK3_QUALITY";
   if (p.startsWith("01_Company/") || p.startsWith("02_Sales/customer") || !p.includes("/")) return "04_CONTEXT_SUPPORT";
@@ -79,43 +242,6 @@ async function toggleVerify(el, key) {
   }
 }
 
-async function classifyFiles(files) {
-  if (!files || !files.length) return;
-  askName();
-  const fd = new FormData();
-  for (const f of files) fd.append("files", f, f.name);
-  $("#results").innerHTML = `<div class="meta">analyzing ${files.length} file(s)…</div>`;
-  const res = await api("/api/classify", { method: "POST", body: fd });
-  if (res.error) { $("#results").innerHTML = `<div class="err">${esc(res.error)}</div>`; return; }
-  $("#results").innerHTML = res.map(r => {
-    if (r.error) return `<div class="err">${esc(r.name)}: ${esc(r.error)}</div>`;
-    const chips = [
-      r.category && `<span class="chip ${String(r.category).match(/PII|noise|image|unreadable/i) ? (String(r.category).match(/PII/i) ? "bad" : "noise") : "t2"}">${esc(r.category)}</span>`,
-      r.category === "quality document (Track 3)" ? `<span class="chip t3">Track 3</span>` : (r.category && !/PII|noise|other/i.test(r.category) ? `<span class="chip t2">Track 2</span>` : ""),
-      ...(r.tags || []).filter(t => t !== "pii" && t !== "noise").map(t => `<span class="chip">${esc(t)}</span>`),
-      r.duplicate_of ? `<span class="chip warn">duplicate of ${esc(r.duplicate_of[0])}</span>` : "",
-      r.needs_ocr ? `<span class="chip warn">needs OCR</span>` : "",
-      r.ocr ? `<span class="chip ok">OCR'd</span>` : "",
-    ].filter(Boolean).join("");
-    const parts = (r.part_matches || []).map(p =>
-      `• ${esc(p.part)}${p.used_in ? ` → ${esc(p.used_in)} (${esc(p.supplier)}, origin ${esc(p.origin)})` : ` — ${esc(p.note || "customer/EU part, not in engineering BOM")}`}`
-    ).join("<br>");
-    return `
-    <div class="res">
-      <div class="topline"><span class="name">${esc(r.name)}</span><span class="conf">${(r.size / 1024).toFixed(0)} KB · confidence ${esc(r.confidence)}</span></div>
-      <div class="chips">${chips}</div>
-      ${r.supplier_or_customer ? `<div class="meta">${esc(r.supplier_or_customer)}</div>` : ""}
-      <div class="verdict">${esc(r.verdict)}</div>
-      ${r.doc_numbers?.length ? `<div class="meta">doc numbers: ${esc(r.doc_numbers.join(", "))}</div>` : ""}
-      ${parts ? `<div class="parts">${parts}</div>` : ""}
-      <div class="snippet">${esc(r.snippet)}</div>
-      <div class="foot">
-        <label class="verify"><input type="checkbox" onchange="toggleVerify(this,'${esc(r.verify_key)}')"> mark reviewed</label>
-      </div>
-    </div>`;
-  }).join("");
-}
-
 async function rerun() {
   $("#rerun").disabled = true;
   $("#rerun").textContent = "running…";
@@ -127,13 +253,20 @@ async function rerun() {
   loadState();
 }
 
-/* wire-up */
+/* ------------------------------------------------------------------- wire-up */
 const dz = $("#dropzone"), fi = $("#fileinput");
 dz.addEventListener("click", () => fi.click());
 dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
 dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
-dz.addEventListener("drop", e => { e.preventDefault(); dz.classList.remove("drag"); classifyFiles(e.dataTransfer.files); });
-fi.addEventListener("change", () => classifyFiles(fi.files));
+dz.addEventListener("drop", e => {
+  e.preventDefault(); dz.classList.remove("drag");
+  const plain = Array.from(e.dataTransfer.files || []);
+  collectFromDataTransfer(e.dataTransfer).then(files => {
+    classifyBatch(files.length ? files : plain);
+  });
+});
+fi.addEventListener("change", () => classifyBatch(Array.from(fi.files)));
+$("#build").addEventListener("click", buildFolder);
 $("#kind").addEventListener("change", loadCollection);
 $("#filter").addEventListener("input", loadCollection);
 $("#rerun").addEventListener("click", rerun);

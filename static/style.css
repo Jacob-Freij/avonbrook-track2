@@ -46,6 +46,13 @@ select,input#filter{border:1px solid var(--line);border-radius:8px;padding:9px 1
 .rec .src{font-size:11.5px;color:var(--mut);word-break:break-all}
 .records{max-height:640px;overflow:auto}
 .err{color:var(--bad);font-size:13px;padding:10px;border:1px solid #f3b8b3;border-radius:10px;background:#fdf1f0;margin-top:10px}
+.rollup{margin:12px 0 4px;align-items:center}
+.rollup .chip{cursor:pointer;border:none}
+.rollup .chip.active{outline:2px solid var(--acc);outline-offset:1px}
+.progress{display:none;position:relative;height:26px;border-radius:8px;background:#eef0f4;overflow:hidden;margin:12px 0}
+.progress .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--acc);transition:width .25s}
+.progress .lbl{position:relative;display:block;text-align:center;line-height:26px;color:#fff;font-size:12.5px;font-weight:600;text-shadow:0 1px 2px #0006}
+.pre{white-space:pre-wrap}
 footer{text-align:center;color:#989ea8;font-size:11.5px;padding:10px 0 30px}
 @media (max-width:640px){
   .head-wrap{flex-direction:column}
