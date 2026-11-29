@@ -170,3 +170,11 @@ footer.site a{color:var(--brand)}
   .deskonly{display:none!important}
 }
 .mobileonly{display:none}
+
+/* ---- router links: chips, back links, category page ---- */
+a.tagline{color:inherit;cursor:pointer}
+a.tagline:hover{border-color:var(--brand);background:var(--panel)}
+.toutline{display:inline-flex;align-items:center;gap:6px;width:max-content;color:var(--ink);text-decoration:none;font-weight:600;font-size:13px;border:1px solid var(--line-strong);background:var(--bg-raised);border-radius:4px;padding:8px 12px}
+.toutline:hover{border-color:var(--brand);background:var(--panel)}
+#cat-title{font-size:24px;font-weight:800;padding-left:14px;border-left:4px solid var(--accent)}
+#view-cat{max-width:100%}

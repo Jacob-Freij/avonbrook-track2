@@ -32,6 +32,7 @@
       </div>
     </header>
 
+    <div id="view-over">
     <section class="dropzone" aria-label="Try it — upload documents" id="dz">
       <span class="tile" id="dztile">
         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#F0A63A" stroke-width="2"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
@@ -112,6 +113,42 @@
       <span data-i18n="f2">Example company and documents are fictional; values are pipeline output pending human verification.</span>
       <a href="https://github.com/Jacob-Freij/avonbrook-track2">GitHub repo</a>
     </footer>
+    </div><!-- /view-over -->
+
+    <!-- ================= step 2: Check inputs (to-dos live here too) ================= -->
+    <section id="view-check" class="card" style="display:none">
+      <h2 id="checktitle">Check inputs</h2>
+      <div id="checkbody"></div>
+      <div class="todo-row"><a class="toutline" href="#/">← back to the desk</a></div>
+    </section>
+
+    <!-- ================= step 3: HS suggestions + sign & download ================= -->
+    <section id="view-hs" class="card hs" style="display:none">
+      <div class="hshead"><h2>Confirm HS code · suggestions</h2><span class="note" id="hsdocs2"></span></div>
+      <div id="hslist"></div>
+      <div id="signflow" style="border-top:1px solid var(--line);padding-top:16px;margin-top:4px;display:flex;flex-direction:column;gap:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+          <span style="display:flex;flex-direction:column"><b>Signed passport — if the review passed</b>
+          <span class="note" id="signstate"></span></span>
+          <button class="filled" id="signbtn">Sign &amp; download passport</button>
+        </div>
+      </div>
+      <div class="todo-row" style="border:0"><a class="toutline" href="#/">← back to the desk</a></div>
+    </section>
+
+    <!-- ================= category detail page ================= -->
+    <section id="view-cat" style="display:none">
+      <a class="toutline" href="#/" style="margin-bottom:16px;display:inline-flex">← back to the desk</a>
+      <h1 id="cat-title" style="margin-bottom:12px">Category</h1>
+      <div class="card" style="padding:16px 20px;margin-bottom:16px">
+        <span class="lbl" id="cat-head"></span>
+        <span class="note" id="cat-cost" style="display:block;margin-top:6px"></span>
+      </div>
+      <section class="card" aria-label="Files">
+        <h2 id="cat-count">Files</h2>
+        <div id="cat-rows"></div>
+      </section>
+    </section>
   </main>
 </div>
 <script src="./desk.js"></script>
