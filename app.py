@@ -534,6 +534,14 @@ def build_dropped_folder():
     })
 
 
+@app.post("/api/reset")
+def reset_demo():
+    """Clear human approvals so a fresh demo run starts clean."""
+    if VERIFIED_PATH.exists():
+        VERIFIED_PATH.unlink()
+    return jsonify({"ok": True, "cleared": "verified badge records"})
+
+
 @app.get("/demo_ingest/<path:p>")
 def demo_ingested(p):
     return send_from_directory(ROOT / "demo_ingest", p)

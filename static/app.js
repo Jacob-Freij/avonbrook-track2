@@ -4,17 +4,10 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const esc2attr = (s) => esc(s).replace(/'/g, "%27");
-let reviewer = localStorage.getItem("avb-reviewer") || "";
+const REVIEWER = "Demo User";   // fake profile for the demo; approvals are signed with this
 let batch = [];        // current dropped-batch results
 let activeGroup = null;
 
-function askName() {
-  if (!reviewer) {
-    reviewer = prompt("Your name (used on verification records):") || "reviewer";
-    localStorage.setItem("avb-reviewer", reviewer);
-  }
-  return reviewer;
-}
 const api = (p, o) => fetch(p, o).then(r => r.json());
 
 /* ------------------------------------------------ folder-aware file collection */
@@ -96,7 +89,7 @@ async function classifyBatch(items) {
     $("#results").innerHTML = `<div class="meta">nothing readable in that drop (folder drops work in Chrome, Edge and Safari; multi-select works everywhere)</div>`;
     return;
   }
-  askName();
+  askDemoUser();
   const total = files.length;
   const CHUNK = 8;
   $("#progress").style.display = "block";
@@ -270,11 +263,10 @@ function bucket(src) {
 }
 
 async function toggleVerify(el, key) {
-  const name = askName();
   const verified = el.checked;
   const res = await api("/api/verify", {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key, verified, by: name })
+    body: JSON.stringify({ key, verified, by: REVIEWER })
   });
   if (res.ok) {
     el.parentElement.classList.toggle("verified", verified);
@@ -285,14 +277,32 @@ async function toggleVerify(el, key) {
 
 async function rerun() {
   $("#rerun").disabled = true;
-  $("#rerun").textContent = "running…";
+  $("#rerun").textContent = "rebuilding…";
   const res = await api("/api/rerun", { method: "POST" });
   $("#runout").style.display = "block";
   $("#runout").textContent = res.tail || (res.ok ? "done" : "failed");
   $("#rerun").disabled = false;
-  $("#rerun").textContent = "Re-run full pipeline";
+  $("#rerun").textContent = "Rebuild the showroom pages";
   loadState();
 }
+
+/* ------------------------------------------------------- demo-user profile UI */
+function askDemoUser() { /* no-op placeholder: demo runs as Demo User, no popups */ }
+
+$("#profilechip").addEventListener("click", e => {
+  e.stopPropagation();
+  $("#profilepop").classList.toggle("open");
+});
+document.addEventListener("click", e => {
+  if (!e.target.closest("#profilewrap")) $("#profilepop").classList.remove("open");
+});
+$("#resetbtn").addEventListener("click", async e => {
+  e.stopPropagation();
+  await api("/api/reset", { method: "POST" });
+  $("#profilepop").classList.remove("open");
+  $("#state-line").textContent += " · approvals reset";
+  loadCollection();
+});
 
 /* ------------------------------------------------------------------- wire-up */
 const dz = $("#dropzone"), fi = $("#fileinput"), foli = $("#folderinput");

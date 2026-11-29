@@ -11,8 +11,8 @@
   <div class="wrap head-wrap">
     <div>
       <h1>Avonbrook <span>trade data pipeline</span></h1>
-      <div class="sub">Drop a document &rarr; the pipeline sorts it, explains its relevancy, and links it to
-        the evidence graph. A human confirms before anything counts.</div>
+      <div class="sub">Turns a messy documents folder into trade-ready paperwork — and shows its work:
+        every answer links back to the file it came from, and nothing counts until a human approves it.</div>
       <div class="badges">
         <a class="btn" href="/demo/amb230_passport.html">EU Passport · AMB-230</a>
         <a class="btn" href="/demo/cusma_tracker.html">CUSMA tracker</a>
@@ -20,18 +20,38 @@
       </div>
       <div id="state-line" class="meta">loading status…</div>
     </div>
-    <div class="qrbox">
-      <img id="qr" src="/qr.png" alt="QR: open this app on your phone" width="132" height="132">
-      <div class="meta center">Scan to open on a phone<br><span id="here"></span></div>
+    <div class="topright">
+      <div class="profile" id="profilewrap">
+        <div id="profilechip" class="profilechip" title="Who is approving today">
+          <div class="avatar">DU</div>
+          <div class="pnames"><b>Demo User</b><span>Reviewer · tap to see options</span></div>
+        </div>
+        <div id="profilepop" class="profilepop">
+          <b>Demo User</b> <span class="meta">· signed in</span>
+          <div class="meta">Every switch you flip is recorded as “Demo User” with a date + time.
+            That’s the human-in-the-loop part the sponsors ask for.</div>
+          <button id="resetbtn" class="btn small">Reset demo approvals</button>
+        </div>
+      </div>
+      <div class="qrbox">
+        <img id="qr" src="/qr.png" alt="QR: open this app on your phone" width="132" height="132">
+        <div class="meta center">Scan to open on a phone<br><span id="here"></span></div>
+      </div>
     </div>
   </div>
 </header>
 
 <main class="wrap">
+  <section class="howto">
+    <div class="step"><div class="num">1</div><div><b>Drop anything</b><br><span>a file, a whole folder, or a .zip — messy is fine, that’s the point</span></div></div>
+    <div class="step"><div class="num">2</div><div><b>We sort &amp; explain</b><br><span>every file gets read and filed — including scans (OCR) — and you’re told why it matters or why it’s noise</span></div></div>
+    <div class="step"><div class="num">3</div><div><b>You approve</b><br><span>flip the green switch on anything the machine got right — nothing is official until a human says so</span></div></div>
+  </section>
+
   <section class="card" id="dropcard">
-    <h2>Drop files here</h2>
+    <h2>Give us your documents</h2>
     <p class="meta">PDF, XLSX, DOCX, EML, EDI, CSV, TXT, JPG/PNG — plus <b>folders</b> and <b>.zip archives</b>.
-       Scans are OCR'd if the helper is installed. Nothing leaves this machine.</p>
+       Scans are read automatically. Nothing leaves this machine.</p>
     <div id="dropzone" tabindex="0">
       <div class="dz-inner">Drop files, a whole folder, or a <b>.zip</b> here<br>
         <span class="dz-btns">
@@ -46,17 +66,19 @@
     <div id="progress" class="progress"><div class="fill"></div><span class="lbl"></span></div>
     <div id="rollup" class="chips rollup"></div>
     <div class="row" style="margin-top:14px">
-      <button id="build" class="btn">Build certifications from this folder</button>
+      <button id="build" class="btn">Make certification pages from the dropped folder</button>
       <span class="meta" id="buildmeta"></span><span class="meta" id="stagedinfo"></span>
     </div>
+    <div id="buildinfo" class="meta" style="margin-top:6px">Runs the full analysis on what you just dropped — opens a CUSMA origin tracker + an EU-style product passport, each field linked to its source file.</div>
     <div id="buildout" class="parts" style="display:none"></div>
     <div id="results"></div>
   </section>
 
   <section class="card">
-    <h2>Collections review</h2>
-    <p class="meta">Every extracted record keeps its source, confidence and a human-verified flag. Flipping a
-       toggle writes the approval to disk with your name and a timestamp.</p>
+    <h2>Check &amp; approve what we read</h2>
+    <p class="meta">Every document we understand becomes a record with its source file, a confidence score,
+       and a green approve switch. Search a word (try “Bayline”), open the source of any record,
+       flip the switch — your approval is saved with your name and time.</p>
     <div class="row">
       <select id="kind"></select>
       <input id="filter" placeholder="filter by text…">
@@ -66,10 +88,11 @@
   </section>
 
   <section class="card">
-    <h2>Pipeline ops</h2>
+    <h2>Maintenance</h2>
     <div class="row">
-      <button id="rerun" class="btn">Re-run full pipeline</button>
-      <span class="meta">rebuilds collections, tracker, passport &amp; demo pages (~1s)</span>
+      <button id="rerun" class="btn ghost">Rebuild the showroom pages</button>
+      <span class="meta">re-runs the analysis on the example data room that ships with the project —
+        your drops are separate; use the button above for those</span>
     </div>
     <pre id="runout" class="runout"></pre>
   </section>
