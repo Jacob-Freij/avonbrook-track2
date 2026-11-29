@@ -199,9 +199,17 @@ def analyze(name, data):
     supplier = next((label for pat, label in RE_SUPPLIERS if re.search(pat, hay)), None)
     is_image = Path(name).suffix.lower() in (".jpg", ".jpeg", ".png")
 
-    dup = MD5_TO_PATHS.get(digest)
+    dup = MD5_TO_PATHS.get(digest) or []
+    own = str(name)
+    recognized = False
     if dup:
-        tags.append("duplicate")
+        others = [p for p in dup if p and p != own and not p.endswith("/" + own)]
+        if others:
+            tags.append("duplicate")
+            dup = others[:3]
+        else:  # checksum matches only this file's own corpus entry -> recognition
+            recognized = True
+            dup = None
 
     # ---- criteria: cross-reference the part graph
     part_hits = []
@@ -291,10 +299,89 @@ def analyze(name, data):
         "snippet": re.sub(r"\s+", " ", text)[:240],
         "verdict": verdict,
         "confidence": confidence,
-        "duplicate_of": dup[:3] if dup else None,
+        "duplicate_of": dup if dup else None,
+        "recognized_in_corpus": recognized,
         "verified": False,
         "verify_key": key_ver,
     }
+
+
+# ------------------------------------------------------------------ zip ingest
+ZIP_MAGIC = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
+ZIP_LIMITS = {"files": 2000, "total_bytes": 600 * 1024 * 1024, "per_file": 40 * 1024 * 1024, "depth": 3}
+
+
+def _safe_zip_rel(name):
+    parts = [p for p in str(name).replace("\\", "/").split("/") if p not in ("", ".", "..")]
+    return "/".join(parts)
+
+
+# zip-based formats that must be analyzed as-is, never unpacked
+OFFICE_CONTAINER_EXT = {".xlsx", ".xlsm", ".xlsb", ".docx", ".pptx", ".dotx", ".odt",
+                        ".ods", ".odp", ".epub", ".jar", ".apk", ".whl"}
+
+
+def _looks_like_archive(fname, data):
+    if fname.lower().endswith(".zip"):
+        return True
+    if data[:4] in ZIP_MAGIC:
+        return Path(fname).suffix.lower() not in OFFICE_CONTAINER_EXT
+    return False
+
+
+def _strip_common_root(paths):
+    """Drop the zip's wrapper folder ('99_Misc/...') so the structure matches a folder drop."""
+    if len(paths) < 2 or not all("/" in p for p in paths):
+        return False
+    return len({p.split("/", 1)[0] for p in paths}) == 1
+
+
+def process_zip(data, stage, inbox, prefix="", depth=0, budget=None):
+    """Unpack an uploaded zip (incl. nested zips) preserving structure; analyze every entry."""
+    import zipfile
+    budget = budget or {"files": 0, "bytes": 0}
+    results = []
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except Exception as e:
+        return [{"name": prefix or "archive", "error": f"unreadable archive: {e}"}]
+    entries = []
+    for info in zf.infolist():
+        if info.is_dir():
+            continue
+        rel = _safe_zip_rel(info.filename)
+        if not rel or rel.startswith("__MACOSX") or Path(rel).name == ".DS_Store":
+            continue
+        entries.append((rel, info))
+    if depth == 0 and _strip_common_root([r for r, _ in entries]):
+        entries = [(r.split("/", 1)[1], i) for r, i in entries]
+    for rel, info in entries:
+        budget["files"] += 1
+        budget["bytes"] += info.file_size
+        full_rel = f"{prefix}/{rel}" if prefix else rel
+        if (budget["files"] > ZIP_LIMITS["files"] or budget["bytes"] > ZIP_LIMITS["total_bytes"]
+                or info.file_size > ZIP_LIMITS["per_file"]):
+            results.append({"name": full_rel, "error": "skipped: extraction limits exceeded"})
+            continue
+        try:
+            content = zf.read(info)
+        except Exception as e:
+            results.append({"name": full_rel, "error": f"could not extract ({e})"})
+            continue
+        if full_rel.lower().endswith(".zip") and depth < ZIP_LIMITS["depth"]:
+            parent = "/".join(full_rel.split("/")[:-1])
+            results.extend(process_zip(content, stage, inbox, prefix=parent,
+                                       depth=depth + 1, budget=budget))
+            continue
+        if stage:
+            dst = inbox / full_rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(content)
+        try:
+            results.append(analyze(full_rel, content))
+        except Exception as e:
+            results.append({"name": full_rel, "error": f"{type(e).__name__}: {e}"})
+    return results
 
 
 # ---------------------------------------------------------------------- routes
@@ -389,17 +476,21 @@ def classify_files():
     stage = request.form.get("stage") == "1"
     inbox = OUT / "ingest" / "inbox"
     for fs in files:
+        fname = (fs.filename or fs.name or "file")
         data = fs.read()
         if len(data) > 40 * 1024 * 1024:
-            results.append({"name": fs.filename, "error": "file too large (>40MB)"})
+            results.append({"name": fname, "error": "file too large (>40MB)"})
+            continue
+        if _looks_like_archive(fname, data):
+            results.extend(process_zip(data, stage, inbox))
             continue
         if stage:  # preserve dropped folder structure for the full-build step
-            rel = "/".join(p for p in (fs.filename or fs.name or "file").replace("\\", "/").split("/")
+            rel = "/".join(p for p in fname.replace("\\", "/").split("/")
                            if p not in ("", ".", ".."))
             if rel:
                 dst = inbox / rel
                 dst.parent.mkdir(parents=True, exist_ok=True)
-                dst.write_bytes(data)
+                dst.write_bytes(content := data)
         try:
             results.append(analyze(fs.filename, data))
         except Exception as e:

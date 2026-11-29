@@ -52,9 +52,17 @@ Start it: `cd ~/Downloads/avonbrook-pipeline && .venv/bin/python app.py` → ope
 | 10 | Click **"Build certifications from this folder"** | ~20-30 s; then open the built passport + tracker links from the green box — numbers should match the originals (74% AMB-240 risk, 10 discrepancies, INV-88412) |
 | 11 | Collections tab → filter `Bayline` → flip a `verified` toggle | label turns green; refresh → still verified; `out/verified.json` has your name + timestamp |
 | 12 | Phone, same Wi-Fi: scan the QR (top-right) | App loads mobile-friendly; multi-select a few files → same verdicts |
+| 13 | Drop `99_Misc.zip` (the original 18.9 MB archive) on the dropzone | Browser unpacks it locally (JSZip) — progress bar runs over the 193 contained files; rollup appears; inbox stages the full tree |
+| 14 | Click **"choose a folder…"** and pick `99_Misc_extract` | Same as dragging the folder — no per-file selecting, subfolders included |
+| 15 | Re-drop a file that's already in the corpus (e.g. `INV-87990.pdf`) | "recognized — already in corpus" chip, NOT a duplicate flag |
+| 16 | Drop a real duplicate (`Copy_of_Equipment_List_2026.xlsx`) | "duplicate of 01_Company/Equipment/Equipment_List_2026.xlsx" (checksum match on a *different* path) |
 
 ## Known limits (have these ready for Q&A)
-- Folder *drag* doesn't work on iOS Safari (multi-select does) — desktop drag is the demo path
+- Folder *drag* doesn't work on iOS Safari (multi-select and **zip uploads** do) — desktop drag is the demo path
+- Encrypted or corrupt zips are reported per-file with a clear error, not silently dropped
+- Zips unpack in the browser first (JSZip, vendored locally — no CDN needed on venue Wi-Fi); the server accepts raw zips too (API/curl)
+- Zip safety: nested zips to depth 3, 2,000 files / 600 MB extraction caps, zip-slip path sanitization
+- Office files (xlsx/docx) are zip containers internally and are parsed as documents — never unpacked
 - French files are classified and FR-flagged but not extracted (deferred; the DPP cast-country field honestly says "pending FR datasheet")
 - The GLM 5.3 tier is CLI-only (`run.py --llm` with `.env`); the app runs deterministic
 - A full-folder drop takes a few minutes because each photo is genuinely OCR'd — that's the feature, narrate it

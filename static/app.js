@@ -50,8 +50,48 @@ function collectFromDataTransfer(dt) {
   return Promise.all(entries.map(e => walk(e, ""))).then(() => out);
 }
 
+const stripRoot = (p) => (p && p.includes("/")) ? p.split("/").slice(1).join("/") : (p || "");
+
+async function expandZips(items, depth = 0) {
+  /* Normalize to {payload, relpath}; unzip any .zip in the browser via vendored JSZip
+     so the progress bar works per contained file. Nested zips up to depth 3.
+     If a zip can't be read locally (corrupt/encrypted), we pass it through and let
+     the server's zip branch report it. */
+  const out = [];
+  for (const it of items) {
+    const payload = it.payload || it;
+    const rel = (it.relpath || it.webkitRelativePath ? (it.relpath || stripRoot(it.webkitRelativePath)) : it.name);
+    const name = String(rel || it.name || "file");
+    if (name.toLowerCase().endsWith(".zip") && window.JSZip && depth < 3) {
+      try {
+        const zip = await JSZip.loadAsync(payload);
+        const raw = [];
+        zip.forEach((path, entry) => {
+          if (entry.dir || path.includes("__MACOSX") || path.endsWith(".DS_Store")) return;
+          raw.push(path);
+        });
+        const roots = new Set(raw.map(p => p.split("/")[0]));
+        const doStrip = raw.length > 1 && roots.size === 1 && raw.every(p => p.includes("/"));
+        const inner = [];
+        for (const orig of raw) {
+          const entry = zip.file(orig);
+          if (!entry) continue;
+          const p = doStrip ? orig.split("/").slice(1).join("/") : orig;
+          inner.push({ payload: await entry.async("blob"), relpath: p });
+        }
+        out.push(...await expandZips(inner, depth + 1));
+        continue;
+      } catch (e) { /* fall through: let the server try and report */ }
+    }
+    out.push({ payload, relpath: name });
+  }
+  return out;
+}
+
 /* --------------------------------------------------- chunked classify + stage */
-async function classifyBatch(files) {
+async function classifyBatch(items) {
+  items = await expandZips(items);           // normalize + unzip any .zip in the browser
+  const files = items.map(it => ({ payload: it.payload, relpath: it.relpath || it.name || "file" }));
   if (!files.length) {
     $("#results").innerHTML = `<div class="meta">nothing readable in that drop (folder drops work in Chrome, Edge and Safari; multi-select works everywhere)</div>`;
     return;
@@ -63,7 +103,7 @@ async function classifyBatch(files) {
   for (let i = 0; i < files.length; i += CHUNK) {
     const group = files.slice(i, i + CHUNK);
     const fd = new FormData();
-    for (const f of group) fd.append("files", f, f.relpath || f.name);
+    for (const f of group) fd.append("files", f.payload, f.relpath);
     fd.append("stage", "1");
     let res;
     try {
@@ -124,6 +164,7 @@ function resultCard(r) {
     `<span class="chip ${/PII|noise/i.test(r.category) ? (/PII/.test(r.category) ? "bad" : "noise") : "t2"}">${esc(r.category || "?")}</span>`,
     ...(r.tags || []).filter(t => !["pii", "noise"].includes(t)).map(t => `<span class="chip">${esc(t)}</span>`),
     r.duplicate_of ? `<span class="chip warn">duplicate of ${esc(r.duplicate_of[0])}</span>` : "",
+    r.recognized_in_corpus ? `<span class="chip ok">recognized — already in corpus</span>` : "",
     r.needs_ocr ? `<span class="chip warn">needs OCR</span>` : "",
     r.ocr ? `<span class="chip ok">OCR'd</span>` : "",
   ].filter(Boolean).join("");
@@ -254,7 +295,7 @@ async function rerun() {
 }
 
 /* ------------------------------------------------------------------- wire-up */
-const dz = $("#dropzone"), fi = $("#fileinput");
+const dz = $("#dropzone"), fi = $("#fileinput"), foli = $("#folderinput");
 dz.addEventListener("click", () => fi.click());
 dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
 dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
@@ -266,6 +307,15 @@ dz.addEventListener("drop", e => {
   });
 });
 fi.addEventListener("change", () => classifyBatch(Array.from(fi.files)));
+foli.addEventListener("change", () => {
+  const items = Array.from(foli.files).map(f => ({
+    payload: f,
+    relpath: f.webkitRelativePath ? stripRoot(f.webkitRelativePath) : f.name
+  }));
+  classifyBatch(items);
+});
+$("#browsebtn").addEventListener("click", e => { e.stopPropagation(); fi.click(); });
+$("#folderbtn").addEventListener("click", e => { e.stopPropagation(); foli.click(); });
 $("#build").addEventListener("click", buildFolder);
 $("#kind").addEventListener("change", loadCollection);
 $("#filter").addEventListener("input", loadCollection);

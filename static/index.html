@@ -30,11 +30,18 @@
 <main class="wrap">
   <section class="card" id="dropcard">
     <h2>Drop files here</h2>
-    <p class="meta">PDF, XLSX, DOCX, EML, EDI, CSV, TXT, JPG/PNG (scans OCR'd if the OCR helper is installed).
-       Drag &amp; drop, or tap to pick. Nothing leaves this machine.</p>
+    <p class="meta">PDF, XLSX, DOCX, EML, EDI, CSV, TXT, JPG/PNG — plus <b>folders</b> and <b>.zip archives</b>.
+       Scans are OCR'd if the helper is installed. Nothing leaves this machine.</p>
     <div id="dropzone" tabindex="0">
-      <div class="dz-inner">Drop documents — or a whole folder — here<br><span class="meta">or tap to browse (multi-select works on phones)</span></div>
-      <input type="file" id="fileinput" multiple accept=".pdf,.xlsx,.xlsm,.docx,.eml,.edi,.csv,.txt,.ics,.jpg,.jpeg,.png">
+      <div class="dz-inner">Drop files, a whole folder, or a <b>.zip</b> here<br>
+        <span class="dz-btns">
+          <button id="browsebtn" class="btn ghost small" type="button">browse files</button>
+          <button id="folderbtn" class="btn ghost small" type="button">choose a folder…</button>
+        </span>
+        <span class="meta">zips are unpacked automatically — folders inside folders are fine</span>
+      </div>
+      <input type="file" id="fileinput" multiple accept=".pdf,.xlsx,.xlsm,.docx,.eml,.edi,.csv,.txt,.ics,.jpg,.jpeg,.png,.zip">
+      <input type="file" id="folderinput" webkitdirectory multiple>
     </div>
     <div id="progress" class="progress"><div class="fill"></div><span class="lbl"></span></div>
     <div id="rollup" class="chips rollup"></div>
@@ -70,6 +77,7 @@
 
 <footer>Avonbrook Precision Works (Example) Inc. — fictitious company created for K-Dub Hacks 2026.
   Pipeline output; all values pending human verification.</footer>
+<script src="/static/vendor/jszip.min.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
