@@ -542,6 +542,12 @@ def reset_demo():
     return jsonify({"ok": True, "cleared": "verified badge records"})
 
 
+@app.get("/site/<path:p>")
+def site_static(p):
+    """Serve the Vercel-bound static site locally for preview."""
+    return send_from_directory(ROOT / "site", p)
+
+
 @app.get("/demo_ingest/<path:p>")
 def demo_ingested(p):
     return send_from_directory(ROOT / "demo_ingest", p)
