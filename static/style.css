@@ -49,7 +49,14 @@ select,input#filter{border:1px solid var(--line);border-radius:8px;padding:9px 1
 .rec .src{font-size:11.5px;color:var(--mut);word-break:break-all}
 .records{max-height:640px;overflow:auto}
 .err{color:var(--bad);font-size:13px;padding:10px;border:1px solid #f3b8b3;border-radius:10px;background:#fdf1f0;margin-top:10px}
-.rollup{margin:12px 0 4px;align-items:center}
+.filterbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 2px}
+.ftab{border:1px solid #d7dae0;background:#fff;color:#454a53;border-radius:999px;padding:7px 13px;font-size:13px;cursor:pointer;line-height:1.2}
+.ftab b{font-weight:800;margin-left:4px;color:#17181a}
+.ftab:hover{border-color:var(--acc);color:var(--acc)}
+.ftab.active{background:#17181a;color:#fff;border-color:#17181a}
+.ftab.active b{color:#fff}
+.seg{display:inline-flex;gap:6px;flex-wrap:wrap}
+.seg .ftab{padding:7px 12px}
 .rollup .chip{cursor:pointer;border:none}
 .rollup .chip.active{outline:2px solid var(--acc);outline-offset:1px}
 .progress{display:none;position:relative;height:26px;border-radius:8px;background:#eef0f4;overflow:hidden;margin:12px 0}

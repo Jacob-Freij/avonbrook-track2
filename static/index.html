@@ -64,7 +64,16 @@
       <input type="file" id="folderinput" webkitdirectory multiple>
     </div>
     <div id="progress" class="progress"><div class="fill"></div><span class="lbl"></span></div>
-    <div id="rollup" class="chips rollup"></div>
+    <div id="rollup" class="filterbar"></div>
+    <div class="row" style="margin-top:10px">
+      <span class="meta">Show:</span>
+      <div class="seg" id="statusseg">
+        <button data-s="all" class="ftab active" type="button">All</button>
+        <button data-s="unreviewed" class="ftab" type="button">Needs review</button>
+        <button data-s="approved" class="ftab" type="button">Approved by Demo User</button>
+      </div>
+      <span class="meta" id="rollhint">filter by what the documents are for</span>
+    </div>
     <div class="row" style="margin-top:14px">
       <button id="build" class="btn">Make certification pages from the dropped folder</button>
       <span class="meta" id="buildmeta"></span><span class="meta" id="stagedinfo"></span>
@@ -82,6 +91,11 @@
     <div class="row">
       <select id="kind"></select>
       <input id="filter" placeholder="filter by text…">
+      <div class="seg" id="collseg">
+        <button data-s="all" class="ftab active" type="button">All</button>
+        <button data-s="unreviewed" class="ftab" type="button">Needs review</button>
+        <button data-s="approved" class="ftab" type="button">Approved</button>
+      </div>
       <span class="meta" id="count"></span>
     </div>
     <div id="records" class="records"></div>

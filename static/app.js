@@ -7,6 +7,8 @@ const esc2attr = (s) => esc(s).replace(/'/g, "%27");
 const REVIEWER = "Demo User";   // fake profile for the demo; approvals are signed with this
 let batch = [];        // current dropped-batch results
 let activeGroup = null;
+let statusFilter = "all";   // all | unreviewed | approved  (dropped files)
+let collStatus = "all";     // same trio, for the collections section
 
 const api = (p, o) => fetch(p, o).then(r => r.json());
 
@@ -135,24 +137,32 @@ const GROUP_ORDER = ["CUSMA evidence", "Origin proof (mill certs)", "Supplier ce
   "EU Product Passport", "ISO 9001 (Track 3)", "Engineering BOM", "Context / other",
   "Scans — OCR queue", "Duplicates", "Noise / personal — parked", "PII — excluded (governance)"];
 
-function renderRollup() {
-  const counts = {};
-  batch.forEach(r => { const g = groupOf(r); counts[g] = (counts[g] || 0) + 1; });
-  const dupCount = batch.filter(r => r.duplicate_of).length;
-  $("#rollup").innerHTML =
-    `<span class="meta">Sorted into:</span>` +
-    GROUP_ORDER.filter(g => counts[g]).map(g =>
-      `<span class="chip ${activeGroup === g ? "active" : ""} ${/PII/.test(g) ? "bad" : (/Noise/.test(g) ? "noise" : (/Scans|Dup/.test(g) ? "warn" : "t2"))}" onclick="filterGroup('${g.replace(/'/g, "\\'")}')">${esc(g)}: ${counts[g]}</span>`).join("") +
-    (dupCount ? `<span class="meta">· ${dupCount} byte-duplicate(s) flagged</span>` : "") +
-    (batch.length ? `<span class="meta">· click a category to filter</span>` : "");
+function statusOf(r) {
+  if (r.approved) return "approved";
+  return "unreviewed";
 }
 
-function filterGroup(g) {
-  activeGroup = activeGroup === g ? null : g;
+function renderRollup() {
+  const pool = batch.filter(r => statusFilter === "all" || statusOf(r) === statusFilter);
+  const counts = {};
+  pool.forEach(r => { const g = groupOf(r); counts[g] = (counts[g] || 0) + 1; });
+  const approved = batch.filter(r => r.approved).length;
+  const tabs = [
+    `<button class="ftab ${activeGroup === null ? "active" : ""}" type="button" onclick="setGroup(null)">All files <b>${pool.length}</b></button>`,
+    ...GROUP_ORDER.filter(g => counts[g]).map(g =>
+      `<button class="ftab ${activeGroup === g ? "active" : ""}" type="button" onclick="setGroup('${g.replace(/'/g, "\\'")}')">${esc(g)} <b>${counts[g]}</b></button>`),
+  ].join("");
+  $("#rollup").innerHTML = batch.length
+    ? `<span class="meta">Categories:</span>${tabs}${approved ? `<span class="meta">· ${approved} approved</span>` : ""}`
+    : `<span class="meta">Drop files above — when they land, filter them here by what they're for (CUSMA evidence, noise, scans, …).</span>`;
+}
+
+function setGroup(g) {
+  activeGroup = g;
   renderRollup(); renderResults();
 }
 
-function resultCard(r) {
+function resultCard(r, idx) {
   const chips = [
     `<span class="chip ${/PII|noise/i.test(r.category) ? (/PII/.test(r.category) ? "bad" : "noise") : "t2"}">${esc(r.category || "?")}</span>`,
     ...(r.tags || []).filter(t => !["pii", "noise"].includes(t)).map(t => `<span class="chip">${esc(t)}</span>`),
@@ -173,15 +183,30 @@ function resultCard(r) {
       ${r.doc_numbers?.length ? `<div class="meta">doc numbers: ${esc(r.doc_numbers.join(", "))}</div>` : ""}
       ${parts ? `<div class="parts">${parts}</div>` : ""}
       <div class="snippet">${esc(r.snippet)}</div>
-      <div class="foot"><label class="verify"><input type="checkbox" onchange="toggleVerify(this,'drop-${esc(r.verify_key || r.md5 || r.name)}')"> mark reviewed</label></div>
+      <div class="foot"><label class="verify ${r.approved ? "verified" : ""}"><input type="checkbox" ${r.approved ? "checked" : ""} onchange="markReviewed(this,${idx},'drop-${esc(r.verify_key || r.md5 || r.name)}')"> ${r.approved ? "approved" : "mark reviewed"}</label></div>
     </div>`;
 }
 
 function renderResults() {
-  const list = activeGroup ? batch.filter(r => groupOf(r) === activeGroup) : batch;
-  $("#results").innerHTML = list.map(r => (r.error && !r.category)
-    ? `<div class="err">${esc(r.name)}: ${esc(r.error)}</div>` : resultCard(r)).join("") ||
-    `<div class="meta">drop something to see results</div>`;
+  const list = batch.map((r, i) => ({ r, i }))
+    .filter(({ r }) => statusFilter === "all" || statusOf(r) === statusFilter)
+    .filter(({ r }) => (activeGroup ? groupOf(r) === activeGroup : true));
+  $("#results").innerHTML = list.map(({ r, i }) => (r.error && !r.category)
+    ? `<div class="err">${esc(r.name)}: ${esc(r.error)}</div>` : resultCard(r, i)).join("") ||
+    `<div class="meta">${batch.length ? "nothing matches this filter — try another category or click ‘All files’" : "drop something to see results"}</div>`;
+}
+
+async function markReviewed(el, i, key) {
+  const r = batch[i];
+  if (!r) return;
+  r.approved = el.checked;
+  try {
+    await api("/api/verify", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, verified: el.checked, by: REVIEWER })
+    });
+  } catch (e) { /* approvals persist when the server responds; keep UI state anyway */ }
+  renderRollup(); renderResults(); loadState();
 }
 
 /* --------------------------------------------------------------- full rebuild */
@@ -231,7 +256,8 @@ async function loadCollection() {
   const kind = $("#kind").value;
   const f = $("#filter").value.trim().toLowerCase();
   const recs = await api(`/api/collection/${encodeURIComponent(kind)}`);
-  const list = recs.filter(r => !f || JSON.stringify(r).toLowerCase().includes(f));
+  const list = recs.filter(r => !f || JSON.stringify(r).toLowerCase().includes(f))
+    .filter(r => collStatus === "all" || (collStatus === "approved" ? r.verified : !r.verified));
   $("#count").textContent = `${list.length} / ${recs.length} shown`;
   $("#records").innerHTML = list.slice(0, 200).map(r => {
     const keyFields = {
@@ -326,6 +352,18 @@ foli.addEventListener("change", () => {
 });
 $("#browsebtn").addEventListener("click", e => { e.stopPropagation(); fi.click(); });
 $("#folderbtn").addEventListener("click", e => { e.stopPropagation(); foli.click(); });
+$("#statusseg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-s]"); if (!b) return;
+  statusFilter = b.dataset.s;
+  [...e.currentTarget.querySelectorAll("button")].forEach(x => x.classList.toggle("active", x === b));
+  renderRollup(); renderResults();
+});
+$("#collseg").addEventListener("click", e => {
+  const b = e.target.closest("button[data-s]"); if (!b) return;
+  collStatus = b.dataset.s;
+  [...e.currentTarget.querySelectorAll("button")].forEach(x => x.classList.toggle("active", x === b));
+  loadCollection();
+});
 $("#build").addEventListener("click", buildFolder);
 $("#kind").addEventListener("change", loadCollection);
 $("#filter").addEventListener("input", loadCollection);
