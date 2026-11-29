@@ -4,6 +4,7 @@
 
 ## 0 · Pre-flight (5 min before you present)
 - [ ] Phone: **https://avonbrook-origin-desk.vercel.app** open, hard-refreshed, and **`99_Misc.zip` in the Files app** (18.9 MB — it's the finale)
+- [ ] Before every new run: hit **“Clear & start fresh”** (next to Choose files) so no previous judge's session bleeds in
 - [ ] One tab on the hosted full-run report: `https://avonbrook-origin-desk.vercel.app/report.html`
 - [ ] One tab on the AMB-230 passport: `/passport.html` (the QR encodes the live URL)
 - [ ] Demo file pair ready to hand judges: `Bayline_Supplier_Declaration_May2026.pdf` + any photo

@@ -52,6 +52,7 @@ async function boot() {
   $("#btn-en").addEventListener("click", () => setLang("en"));
   $("#btn-fr").addEventListener("click", () => setLang("fr"));
   $("#choose").addEventListener("click", () => $("#filesinput").click());
+  $("#clearbtn").addEventListener("click", clearDemo);
   $("#filesinput").addEventListener("change", e => ingestFiles(Array.from(e.target.files || [])));
   const dz = $("#dz");
   dz.addEventListener("dragover", e => { e.preventDefault(); dz.style.borderColor = "#F0A63A"; });
@@ -292,6 +293,27 @@ function renderIngest() {
   $("#ingest-rows").innerHTML = rows + more;
   const btn = $("#showall");
   if (btn) btn.addEventListener("click", () => { ingestShowAll = true; renderIngest(); });
+}
+
+/* Full local reset for the demo device: wipes this browser's upload results,
+   the cached last batch, and your HS/sign choices (the shipped run's own
+   approvals from data/verified.json stay — those are pipeline output). */
+function clearDemo() {
+  ingestItems = [];
+  ingestShowAll = false;
+  ["od-ingest", "od-hs", "od-signed"].forEach(k => {
+    try { localStorage.removeItem(k); } catch (e) { }
+  });
+  $("#ingest").style.display = "none";
+  $("#buildsum").style.display = "none";
+  $("#ingest-rows").innerHTML = "";
+  $("#ingest-chips").innerHTML = "";
+  $("#dzstat").textContent = "cleared — fresh start";
+  const fi = $("#filesinput");
+  if (fi) fi.value = "";   // allow re-picking the same file
+  render(current);
+  if (location.hash.startsWith("#/category")) location.hash = "#/";
+  else route();
 }
 
 /* ================= hash router: overview / check inputs / HS+sign / category ================= */
