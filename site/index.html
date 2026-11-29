@@ -12,6 +12,10 @@
 
   <aside>
     <div class="logo"><span class="sq">OD.</span><b data-i18n="brand">Origin Desk</b></div>
+    <div style="margin:2px 0 8px;display:flex;flex-direction:column;gap:5px">
+      <div id="sbqr" style="background:#fff;padding:6px;border-radius:4px;width:fit-content"></div>
+      <span class="note" data-i18n="qrhint" style="color:var(--brand-ink-3);font-size:11.5px">Scan — open this desk on your phone</span>
+    </div>
     <label class="sel"> <span data-i18n="product">Product</span>
       <select id="partsel"></select>
     </label>
@@ -159,6 +163,7 @@
     </section>
   </main>
 </div>
+<script src="./vend/qrcode.min.js"></script>
 <script src="./vend/jszip.min.js"></script>
 <script src="./desk.js"></script>
 </body>

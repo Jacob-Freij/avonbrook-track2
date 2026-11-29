@@ -19,6 +19,8 @@ const STR = {
     todo: "Your to-do", inputs220: "What goes into this part", backedlbl: "Fields backed by documents",
     passportbacked: "Passport fields backed by documents", openfields: "open fields are stated honestly, with next steps",
     logs: "Approvals log", sign: "Sign & publish passport",
+    qrhint: "Scan — open this desk on your phone",
+    waiting: "Waiting for files — drop a folder or pick a .zip to bring this panel to life.",
   },
   fr: {
     brand: "Origin Desk", product: "Produit", preview: "Voir le passeport produit",
@@ -35,6 +37,8 @@ const STR = {
     todo: "À faire", inputs220: "Ce qui entre dans cette pièce", backedlbl: "Champs appuyés par des documents",
     passportbacked: "Champs du passeport appuyés par des documents", openfields: "les champs ouverts sont indiqués honnêtement, avec les prochaines étapes",
     logs: "Registre des approbations", sign: "Signer et publier le passeport",
+    qrhint: "Scannez — ouvrez ce bureau sur votre téléphone",
+    waiting: "En attente de fichiers — déposez un dossier ou un .zip pour activer cette section.",
   },
 };
 let lang = "en";
@@ -42,6 +46,11 @@ let lang = "en";
 let DESK = null;
 let PARTS = null;
 let current = "AMB-220";
+const CORPUS_FILL_THRESHOLD = 100;   // recognized files needed before the review panels fill in
+
+const isEmpty = () => { try { return localStorage.getItem("od-empty") === "1"; } catch (e) { return false; } };
+const setEmpty = (v) => { try { v ? localStorage.setItem("od-empty", "1") : localStorage.removeItem("od-empty"); } catch (e) { } };
+const emptyRow = (extra) => `<div class="todo-row"><span class="tt"><b>Waiting for files…</b><span>${esc(STR[lang].waiting)}${extra ? " " + esc(extra) : ""}</span></span></div>`;
 
 async function boot() {
   DESK = await fetch("./data/desk.json").then(r => r.json());
@@ -67,6 +76,12 @@ async function boot() {
   window.addEventListener("hashchange", route);
   setLang(lang);
   render("AMB-220");
+  try {
+    if (window.QRCode && document.getElementById("sbqr")) {
+      const q = new QRCode(document.getElementById("sbqr"), { width: 92, height: 92 });
+      q.makeCode(location.origin + "/");
+    }
+  } catch (e) { }
   loadIngestLS();
   route();
   wireLocalBridge();
@@ -132,6 +147,7 @@ function loadIngestLS() {
       $("#dzstat").textContent = "showing your last upload (kept in this browser only)";
       renderIngest();
       renderBuildSummary();
+      corpusFillCheck();
     }
   } catch (e) { }
 }
@@ -175,7 +191,22 @@ async function ingestFiles(files) {
     saveIngestLS();
   }
   ingestShowAll = false;
+  corpusFillCheck();
   renderBuildSummary();
+}
+
+/* the review panels (to-dos, inputs, HS) wait for files after a Clear; they
+   fill back in the moment the recognized corpus says the full data room is present */
+function corpusFillCheck() {
+  if (!isEmpty()) { render(current); return; }
+  const known = ingestItems.filter(r => r.recognized_in_corpus).length;
+  if (known >= CORPUS_FILL_THRESHOLD) {
+    setEmpty(false);
+    $("#dzstat").textContent = `full corpus recognized (${known} files) — filling in the review panels`;
+    render(current);
+  } else if (ingestItems.length) {
+    $("#dzstat").textContent = `read ${ingestItems.length} — waiting on the full corpus before the review panels fill in (${known} recognized)`;
+  }
 }
 
 /* JSZip: expand archives in the browser (Office files are never archives — server parses those;
@@ -304,6 +335,7 @@ function clearDemo() {
   ["od-ingest", "od-hs", "od-signed"].forEach(k => {
     try { localStorage.removeItem(k); } catch (e) { }
   });
+  setEmpty(true);
   $("#ingest").style.display = "none";
   $("#buildsum").style.display = "none";
   $("#ingest-rows").innerHTML = "";
@@ -370,6 +402,11 @@ function renderCategory(g) {
 
 function renderCheck() {
   const p = PARTS[current];
+  if (isEmpty()) {
+    $("#checktitle").textContent = "Check inputs · waiting for files";
+    $("#checkbody").innerHTML = emptyRow() + `<div class="todo-row"><span class="tt"><b>Nothing to check yet.</b><span>Drop the data room on the desk (or a .zip from your phone) — the corpus fills this page with what's proven and what needs proof.</span></span></div>`;
+    return;
+  }
   const need = p.proven.y - p.proven.x;
   $("#checktitle").textContent = `Check inputs · ${need} ${p.is_dpp ? "open fields" : "need proof"}`;
   const todos = p.todos.map((t, i) => `
@@ -395,6 +432,13 @@ function renderCheck() {
 
 function renderHs() {
   const p = PARTS[current];
+  if (isEmpty()) {
+    $("#hsdocs2").textContent = "0 documents checked";
+    $("#hslist").innerHTML = `<div class="opt" style="border:1px dashed var(--line-strong);cursor:default"><span class="top"><span class="code">—</span></span>
+      <span class="desc"><b>Waiting for files…</b> suggestions appear once the corpus is read.</span></div>`;
+    $("#signstate").textContent = "Waiting for files — confirm an HS code after the corpus is in.";
+    return;
+  }
   const storedHs = JSON.parse(localStorage.getItem("od-hs") || "null") || {};
   $("#hsdocs2").textContent = `${p.hs.docs_checked} documents checked`;
   $("#hslist").innerHTML = p.hs.options.map(o => `
@@ -484,6 +528,14 @@ function setHsChoice(code) {
 }
 
 function steps(part) {
+  if (isEmpty()) {
+    return [
+      { t: `Documents read · 0`, state: "todo" },
+      { t: `Check inputs`, sub: `waiting for files`, state: "todo" },
+      { t: "Confirm HS code", sub: `waiting for files`, state: "todo" },
+      { t: STR[lang].sign, state: "todo" },
+    ];
+  }
   const need = part.proven.y - part.proven.x;
   return [
     { t: `Documents read · ${DESK.files_read}`, state: "done" },
@@ -515,55 +567,71 @@ function render(part) {
   }).join("");
 
   // answer cards
-  $("#verdictnote").textContent = p.is_dpp
-    ? `${p.proven.y - p.proven.x} open fields - the buyer's questions are in your to-do.`
-    : `Fix the ${p.todos.length} items below and this can be certified.`;
+  const empty = isEmpty();
+  $("#verdictnote").textContent = empty
+    ? STR[lang].waiting
+    : p.is_dpp
+      ? `${p.proven.y - p.proven.x} open fields - the buyer's questions are in your to-do.`
+      : `Fix the ${p.todos.length} items below and this can be certified.`;
   if (p.is_dpp) {
     $("#card-regional").style.display = "none";
     $("#backed-label").textContent = STR[lang].passportbacked;
-    $("#backed").innerHTML = `${p.proven.x}<small> / ${p.proven.y}</small>`;
+    $("#backed").innerHTML = empty ? `<span class="mono">—</span>` : `${p.proven.x}<small> / ${p.proven.y}</small>`;
     $("#backednote").textContent = STR[lang].openfields;
   } else {
     $("#card-regional").style.display = "";
     $("#backed-label").textContent = STR[lang].backedlbl;
-    $("#regional").textContent = `${p.regional_pct}%`;
-    $("#bar").innerHTML = `<span style="width:${p.regional_pct}%;background:#322A55"></span><span style="flex:1;background:#F0A63A"></span>`;
-    $("#backed").innerHTML = `${p.proven.x}<small> inputs proven / ${p.proven.y}</small>`;
+    $("#regional").textContent = empty ? "—" : `${p.regional_pct}%`;
+    $("#bar").innerHTML = empty
+      ? `<span style="flex:1;background:var(--line)"></span>`
+      : `<span style="width:${p.regional_pct}%;background:#322A55"></span><span style="flex:1;background:#F0A63A"></span>`;
+    $("#backed").innerHTML = empty
+      ? `<span class="mono">—</span>`
+      : `${p.proven.x}<small> inputs proven / ${p.proven.y}</small>`;
   }
 
   // to-do
-  $("#todotitle").textContent = `${STR[lang].todo} · ${p.todos.length}`;
-  $("#todos").innerHTML = p.todos.map((t, i) => `
+  $("#todotitle").textContent = `${STR[lang].todo} · ${empty ? 0 : p.todos.length}`;
+  $("#todos").innerHTML = empty
+    ? emptyRow("(The to-do list is produced from the dropped folder.)")
+    : (p.todos.map((t, i) => `
     <div class="todo-row ${i === 0 ? "hot" : ""}">
       <span class="tt"><b>${esc(t.title)}</b><span>${esc(t.sub)}</span></span>
       <span class="tagline ${esc(t.tag)}">${t.tag === "high" ? "important" : "check"}</span>
       <button class="tcomplete" onclick="goto('${/HS|code/i.test(t.title) ? "hs" : "inputs-sec"}')">Review</button>
-    </div>`).join("") || `<div class="todo-row"><span class="tt"><b>Nothing standing in the way.</b><span>Confirm the HS code and publish.</span></span></div>`;
+    </div>`).join("") || `<div class="todo-row"><span class="tt"><b>Nothing standing in the way.</b><span>Confirm the HS code and publish.</span></span></div>`);
 
   // inputs table
-  $("#inputstitle").textContent = `${STR[lang].inputs220} · ${p.inputs.length} ${p.is_dpp ? "inputs" : "inputs"}`;
-  $("#inputs").innerHTML = p.inputs.map(i => `
+  $("#inputstitle").textContent = `${STR[lang].inputs220} · ${empty ? 0 : p.inputs.length} inputs`;
+  $("#inputs").innerHTML = empty
+    ? `<tr><td colspan="5" class="note" style="padding:16px 20px"><b>Waiting for files…</b> — supply provenance, values and origins appear once the corpus is read.</td></tr>`
+    : p.inputs.map(i => `
     <tr class="${i.proof === "Proven" ? "" : "warn"}">
       <td>${esc(i.description)}<span class="evdoc mono">${esc(i.input)}</span></td>
       <td>${esc(i.supplier)}</td>
       <td>${esc(i.made_in)}</td>
       <td class="mono" style="text-align:right;padding-right:20px">${esc(money(i.ext_cost_cad))}</td>
-      <td style="padding-right:20px"><span class="pv ${i.tone}">${esc(i.proof)}</span>
+      <td style="padding-right:20px"><span class="pv ${i.tone}">${esc(i.proof)}
         <span class="evdoc">${esc((i.evidence || []).join(" · ").split("/").pop().split("#")[0])}</span></td>
     </tr>`).join("");
 
   // HS card
-  $("#hsdocs").textContent = `${p.hs.docs_checked} documents checked`;
-  $("#hsopts").innerHTML = p.hs.options.map(o => `
+  $("#hsdocs").textContent = empty ? "0 documents checked" : `${p.hs.docs_checked} documents checked`;
+  $("#hsopts").innerHTML = empty
+    ? `<div class="opt" style="border:1px dashed var(--line-strong);cursor:default"><span class="top"><span class="code">—</span></span>
+       <span class="desc"><b>Waiting for files…</b> HS suggestions appear once the corpus is read and cross-checked.</span>
+       <span class="src">Confirm/Use buttons unlock after the corpus is in.</span></div>`
+    : p.hs.options.map(o => `
     <div class="opt ${o.suggested ? "sug" : ""}">
       <span class="top"><span class="code">${esc(o.code)}</span>${o.suggested ? `<span class="badge-sug">SUGGESTED</span>` : ""}</span>
       <span class="desc">${esc(o.desc)}</span>
       <span class="src">Used in: ${esc(o.used_in)}</span>
     </div>`).join("");
   const sug = p.hs.options.find(o => o.suggested), other = p.hs.options.find(o => !o.suggested);
-  $("#hs-confirm").textContent = `Confirm ${sug ? sug.code : "…"}`;
-  $("#hs-other").style.display = other ? "" : "none";
-  if (other) $("#hs-other").textContent = `Use ${other.code}`;
+  $("#hs-confirm").style.display = empty ? "none" : "";
+  $("#hs-other").style.display = (!empty && other) ? "" : "none";
+  if (!empty) $("#hs-confirm").textContent = `Confirm ${sug ? sug.code : "…"}`;
+  if (!empty && other) $("#hs-other").textContent = `Use ${other.code}`;
   const storedHs = JSON.parse(localStorage.getItem("od-hs") || "{}")[current];
   $("#hs-done").style.display = storedHs ? "inline" : "none";
   if (storedHs) {
