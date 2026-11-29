@@ -51,8 +51,14 @@ async function boot() {
   $("#partsel").addEventListener("change", e => render(e.target.value));
   $("#btn-en").addEventListener("click", () => setLang("en"));
   $("#btn-fr").addEventListener("click", () => setLang("fr"));
-  $("#choose").addEventListener("click", () => {
-    $("#dzn").style.color = "#A3471A";
+  $("#choose").addEventListener("click", () => $("#filesinput").click());
+  $("#filesinput").addEventListener("change", e => ingestFiles(Array.from(e.target.files || [])));
+  const dz = $("#dz");
+  dz.addEventListener("dragover", e => { e.preventDefault(); dz.style.borderColor = "#F0A63A"; });
+  dz.addEventListener("dragleave", () => dz.style.borderColor = "");
+  dz.addEventListener("drop", e => {
+    e.preventDefault(); dz.style.borderColor = "";
+    ingestFiles(Array.from(e.dataTransfer.files || []));
   });
   $("#hs-confirm").addEventListener("click", () => hsDecision(true));
   $("#hs-other").addEventListener("click", () => hsDecision(false));
@@ -61,19 +67,105 @@ async function boot() {
   wireLocalBridge();
 }
 
-/* If we're running beside the live ingest backend (localhost preview), make the
-   drop-zone button jump to the real uploader instead of doing nothing. On
-   hosted/static (Vercel) the probe fails and the honest note stays. */
+/* If we're running beside the full local backend, say so (bigger tools live there). */
 async function wireLocalBridge() {
   try {
-    const r = await fetch("/api/state", { method: "GET" });
-    if (!r.ok) return;
-    const btn = $("#choose");
-    btn.textContent = "Open the live ingest desk →";
-    btn.style.fontSize = "13.5px";
-    btn.addEventListener("click", () => { location.href = "/"; });
-    $("#dzn").textContent = "Local preview: file ingest (drag a folder, drop a .zip, OCR) runs on the home page.";
-  } catch (e) { /* hosted: no backend, keep the static note */ }
+    const r = await fetch("/api/state");
+    const s = await r.json();
+    if (!s.hosted) {
+      $("#dzstat").innerHTML = "Running beside the full desk — folder drops, OCR and certification builds live at <a href='/'>the local desk</a>.";
+    }
+  } catch (e) { /* static-only host */ }
+}
+
+/* --------------------------------------------------- live ingest (hosted safe) */
+const INGEST_GROUPS = [
+  ["CUSMA evidence", c => /certification of origin|REFUSAL|trade compliance|invoice|purchase order/.test(c)],
+  ["Origin proof (mill certs)", c => /MTR/.test(c)],
+  ["Supplier certificates", c => /supplier certificate/.test(c)],
+  ["EU Product Passport", c => /DPP/.test(c)],
+  ["ISO 9001 (Track 3)", c => /Track 3|quality/.test(c)],
+  ["BOM / engineering", c => /BOM/.test(c)],
+  ["Scans — need OCR", c => /image|scan/.test(c)],
+  ["Noise — parked", c => /noise/.test(c)],
+  ["PII — blocked", c => /PII/.test(c)],
+  ["Duplicates", (c, r) => r.duplicate_of],
+];
+let ingestItems = [];
+
+function chunkByBytes(files, cap = 2500000) {
+  const chunks = [[]]; let size = 0;
+  for (const f of files) {
+    if (size + (f.size || 0) > cap && chunks[chunks.length - 1].length) {
+      chunks.push([]); size = 0;
+    }
+    chunks[chunks.length - 1].push(f);
+    size += (f.size || 0);
+  }
+  return chunks.filter(c => c.length);
+}
+
+async function ingestFiles(files) {
+  files = files.filter(f => f && (f.size || 0) < 40 * 1024 * 1024);
+  if (!files.length) return;
+  $("#ingest").style.display = "";
+  $("#dzstat").textContent = `reading ${files.length} file(s)…`;
+  ingestItems = [];
+  const chunks = chunkByBytes(files);
+  let done = 0;
+  for (const chunk of chunks) {
+    const fd = new FormData();
+    for (const f of chunk) fd.append("files", f, f.name);
+    try {
+      const res = await fetch("/api/classify", { method: "POST", body: fd }).then(r => r.json());
+      ingestItems.push(...(Array.isArray(res) ? res : [{ name: "?", error: "bad response" }]));
+    } catch (e) {
+      ingestItems.push(...chunk.map(f => ({ name: f.name, error: String(e) })));
+    }
+    done += chunk.length;
+    $("#dzstat").textContent = `read ${done} / ${files.length} — results below`;
+    renderIngest();
+  }
+}
+
+function renderIngest() {
+  $("#ingesttitle").textContent = `What the readers saw · ${ingestItems.length} file${ingestItems.length - 1 ? "s" : ""}`;
+  const counts = {};
+  const group = (r) => {
+    const c = r.category || "";
+    for (const [g, test] of INGEST_GROUPS) {
+      try { if (test(c, r)) return g; } catch (e) { }
+    }
+    return "Context / other";
+  };
+  ingestItems.forEach(r => { const g = group(r); counts[g] = (counts[g] || 0) + 1; });
+  $("#ingest-chips").innerHTML =
+    `<span class="note" style="margin-right:6px">Sorted into:</span>` +
+    Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([g, n]) =>
+      `<span class="tagline ${/Noise|Context/.test(g) ? "medium" : /PII|Scans/.test(g) ? "high" : "medium"}" style="font-size:12px">${esc(g)} · ${n}</span>`).join("");
+  $("#ingest-rows").innerHTML = ingestItems.map((r, i) => {
+    if (r.error && !r.category) {
+      return `<div class="todo-row"><span class="tt"><b class="mono">${esc(r.name)}</b><span>${esc(r.error)}</span></span></div>`;
+    }
+    const flags = [
+      r.duplicate_of ? `duplicate of ${esc(r.duplicate_of[0])}` : "",
+      r.recognized_in_corpus ? "recognized — already in corpus" : "",
+      r.needs_ocr ? "scan — needs OCR" : "",
+    ].filter(Boolean).join(" · ");
+    const parts = (r.part_matches || []).map(p =>
+      `${esc(p.part)}${p.used_in ? ` → ${esc(p.used_in)} (${esc(p.supplier || "")})` : ` — ${esc(p.note || "")}`}`).join(" · ");
+    return `
+    <div class="todo-row">
+      <span class="tt">
+        <b class="mono">${esc(r.name)}</b>
+        <span>${esc(r.verdict)}</span>
+        ${parts ? `<span class="note mono">parts: ${parts}</span>` : ""}
+        ${r.doc_numbers?.length ? `<span class="note mono">docs: ${esc(r.doc_numbers.join(", "))}</span>` : ""}
+      </span>
+      <span class="tagline ${/PII/.test(r.category) ? "high" : /noise/.test(r.category) ? "high" : /MTR|certificate|origin|DPP/.test(r.category) ? "medium" : ""}">${esc(r.category)}</span>
+      <span class="note">${flags}</span>
+    </div>`;
+  }).join("");
 }
 
 function setLang(l) {

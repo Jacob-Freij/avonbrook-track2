@@ -32,18 +32,25 @@
       </div>
     </header>
 
-    <section class="dropzone" aria-label="Documents read">
-      <span class="tile">
+    <section class="dropzone" aria-label="Try it — upload documents" id="dz">
+      <span class="tile" id="dztile">
         <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#F0A63A" stroke-width="2"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
       </span>
       <span class="dtxt">
-        <b data-i18n="dz1">Documents read: <span class="mono" id="nfiles">193</span></b>
-        <span data-i18n="dz2">Invoices, mill certificates, POs, supplier declarations, EDI, emails, photos — PDF, Excel, Word. English or French. They stay in the company's folder; we only read them.</span>
+        <b>Try it — drop or choose documents</b>
+        <span>Invoices, mill certificates, POs, supplier declarations, photos — PDF, Excel, Word, email, or a <b>.zip</b>. Each file is read, classified, and explained. English or French. Nothing is stored.</span>
       </span>
       <span class="dact">
-        <button class="choose" id="choose" data-i18n="choose">Drop documents here</button>
-        <span class="note" id="dzn" data-i18n="dz3">Live file ingest runs in the on-site demo — this page is the real analysis of the example data room.</span>
+        <button class="choose" id="choose">Choose files</button>
+        <input type="file" id="filesinput" multiple style="display:none" accept=".pdf,.xlsx,.xlsm,.docx,.eml,.edi,.csv,.txt,.ics,.jpg,.jpeg,.png,.zip">
+        <span class="note" id="dzstat"></span>
       </span>
+    </section>
+
+    <section class="card" id="ingest" style="display:none; overflow:hidden">
+      <h2 id="ingesttitle">What the readers saw</h2>
+      <div id="ingest-chips" style="padding:12px 20px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)"></div>
+      <div id="ingest-rows"></div>
     </section>
 
     <section class="ancards" aria-label="Answer">

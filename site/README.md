@@ -1,35 +1,49 @@
-# Origin Desk — hosted site (Vercel)
+# Origin Desk — hosted site (Vercel) with a LIVE API
 
-Static site, zero build step. It presents the REAL pipeline output:
-`data/*.json` is copied from `out/` by `../make_site.py` (run it after the pipeline).
+The site is **interactive**: the drop zone on the home page uploads to a real
+Python function (`api/index.py` → Flask WSGI) that classifies files — so judges
+can try it from their phones. The desk readout and the AMB-230 passport come
+from the real pipeline output in `data/`.
 
-Pages:
-- `index.html` — the desk: "Can AMB-220 ship duty-free under CUSMA?" — verdict, regional content
-  estimate, to-dos, per-input proof table, HS decision (the planted 7326.90 vs 8431.39 conflict),
-  approvals log. Part selector includes AMB-240 and the AMB-230 passport view.
-- `passport.html` — the AMB-230 EU Digital Product Passport as the buyer sees it, with a QR that
-  encodes this page's own public URL automatically once deployed.
+Structure (this folder IS the Vercel project root):
+```
+api/index.py      Flask function: static pages + /api/classify, /api/verify, /api/state
+api/od.py         shared classify engine (zip-safe; no OCR on serverless — flagged honestly)
+index.html        the desk (live drop zone + verdict/proof/to-dos/inputs/HS/approvals)
+passport.html     AMB-230 EU passport (runtime QR encodes its own public URL)
+data/             real pipeline output (rerun ../make_site.py after a new build)
+requirements.txt  Vercel installs these for the python function
+vercel.json       rewrites /api/* into the single Flask function
+```
 
-## Deploy (2 minutes)
-
-**Option A — CLI (easiest):**
+## Deploy (first time, ~2 min)
 ```bash
 cd site
-npx vercel@latest deploy --prod      # first run opens a browser to log in; then takes ~40s
+npx vercel@latest deploy --prod
 ```
-Copy the printed URL — the passport page's QR instantly encodes it.
+Log in when the browser opens; Vercel serves the static pages and builds the
+Python function automatically. The printed URL is the judges' URL.
 
-**Option B — GitHub import (dashboard):**
-1. Push the repo (site/ included).
-2. vercel.com/new → import `Jacob-Freij/avonbrook-track2` → set **Root Directory = `site`** → Deploy.
+Alternative: vercel.com/new → import `Jacob-Freij/avonbrook-track2` →
+set **Root Directory = `site`** → Deploy.
 
-## After the pipeline re-runs
+## After the demo / to take it down
+Vercel dashboard → project → Settings → **Pause** (or delete).
+There are no API keys to revoke: the hosted engine is deterministic and stateless
+(uploads are read in memory, never stored).
+
+## Hosted vs demo-table differences (by design)
+- **OCR:** the hosted engine can't read scans (serverless has no OCR helper) — scans are
+  flagged "needs OCR", never guessed at. The laptop desk runs macOS Vision OCR.
+- **Folder builds / certification pages:** the big pipeline (triage → collections →
+  CUSMA tracker + passport regeneration) runs at the demo table, not on Vercel.
+- **Approvals:** hosted verify flips persist per warm instance only; the laptop desk
+  persists them to disk.
+- **Uploads:** the site posts ~2.5 MB per request (Vercel body cap is 4.5 MB);
+  a whole .zip under that cap is unpacked server-side (nested zips included).
+
+## After the pipeline re-runs on the laptop
 ```bash
 .venv/bin/python run.py && .venv/bin/python make_site.py
+git add site/data && git commit -m "data refresh" && (cd site && npx vercel deploy --prod)
 ```
-then commit `site/data/` or redeploy — nothing else changes.
-
-## Notes
-- The live ingest experience (drop folder / zip, OCR, rebuild) intentionally stays in the local
-  app — serverless hosting can't run it. This site is the evidence-linked readout of a real run.
-- `data/` contains derived JSON only (fictional example data), not the source documents.

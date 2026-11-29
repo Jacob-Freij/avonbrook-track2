@@ -387,6 +387,14 @@ def process_zip(data, stage, inbox, prefix="", depth=0, budget=None):
 # ---------------------------------------------------------------------- routes
 @app.get("/")
 def home():
+    return """
+    <meta http-equiv="refresh" content="0; url=/site/">
+    <a href="/site/">Origin Desk</a> | <a href="/desk">full local desk</a>"""
+
+
+@app.get("/desk")
+def old_desk():
+    """The original full-fat UI (folder drops, builds, collections) — kept for the demo table."""
     return send_from_directory(STATIC, "index.html")
 
 

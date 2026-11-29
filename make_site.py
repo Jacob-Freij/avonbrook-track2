@@ -207,6 +207,26 @@ def main():
                       for k, v in (verified or {}).items()],
     }
     (SITE_DATA / "desk.json").write_text(json.dumps(desk, indent=1))
+    # cross-reference bundle for the hosted (serverless) classify engine
+    md5map = {}
+    mf = Path.home() / "Downloads" / "99_Misc_triage" / "manifest.json"
+    if mf.exists():
+        try:
+            for m in json.loads(mf.read_text()):
+                md5map.setdefault(m.get("md5"), []).append(m.get("path"))
+        except Exception:
+            pass
+    bommap = {}
+    coll = OUT / "collections" / "bom_line.json"
+    if coll.exists():
+        try:
+            for r in json.loads(coll.read_text()):
+                bommap.setdefault(r.get("input_pn"), []).append({
+                    "parent": r.get("parent"), "supplier": r.get("supplier"),
+                    "origin": r.get("origin"), "qty": r.get("qty"), "uom": r.get("uom")})
+        except Exception:
+            pass
+    (SITE_DATA / "od-refs.json").write_text(json.dumps({"md5": md5map, "bom": bommap}))
     for src in ("amb230_dpp.json", "discrepancies.json", "pipeline_report.json", "verified.json"):
         p = OUT / src
         if p.exists():
