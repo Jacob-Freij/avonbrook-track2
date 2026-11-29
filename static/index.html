@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Avonbrook - trade data pipeline</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="wrap head-wrap">
+    <div>
+      <h1>Avonbrook <span>trade data pipeline</span></h1>
+      <div class="sub">Drop a document &rarr; the pipeline sorts it, explains its relevancy, and links it to
+        the evidence graph. A human confirms before anything counts.</div>
+      <div class="badges">
+        <a class="btn" href="/demo/amb230_passport.html">EU Passport · AMB-230</a>
+        <a class="btn" href="/demo/cusma_tracker.html">CUSMA tracker</a>
+        <a class="btn ghost" href="/demo/index.html">Demo index</a>
+      </div>
+      <div id="state-line" class="meta">loading status…</div>
+    </div>
+    <div class="qrbox">
+      <img id="qr" src="/qr.png" alt="QR: open this app on your phone" width="132" height="132">
+      <div class="meta center">Scan to open on a phone<br><span id="here"></span></div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card" id="dropcard">
+    <h2>Drop files here</h2>
+    <p class="meta">PDF, XLSX, DOCX, EML, EDI, CSV, TXT, JPG/PNG (scans OCR'd if the OCR helper is installed).
+       Drag &amp; drop, or tap to pick. Nothing leaves this machine.</p>
+    <div id="dropzone" tabindex="0">
+      <div class="dz-inner">Drop documents here<br><span class="meta">or tap to browse</span></div>
+      <input type="file" id="fileinput" multiple accept=".pdf,.xlsx,.xlsm,.docx,.eml,.edi,.csv,.txt,.ics,.jpg,.jpeg,.png">
+    </div>
+    <div id="results"></div>
+  </section>
+
+  <section class="card">
+    <h2>Collections review</h2>
+    <p class="meta">Every extracted record keeps its source, confidence and a human-verified flag. Flipping a
+       toggle writes the approval to disk with your name and a timestamp.</p>
+    <div class="row">
+      <select id="kind"></select>
+      <input id="filter" placeholder="filter by text…">
+      <span class="meta" id="count"></span>
+    </div>
+    <div id="records" class="records"></div>
+  </section>
+
+  <section class="card">
+    <h2>Pipeline ops</h2>
+    <div class="row">
+      <button id="rerun" class="btn">Re-run full pipeline</button>
+      <span class="meta">rebuilds collections, tracker, passport &amp; demo pages (~1s)</span>
+    </div>
+    <pre id="runout" class="runout"></pre>
+  </section>
+</main>
+
+<footer>Avonbrook Precision Works (Example) Inc. — fictitious company created for K-Dub Hacks 2026.
+  Pipeline output; all values pending human verification.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>

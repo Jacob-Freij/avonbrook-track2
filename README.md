@@ -25,6 +25,22 @@ Outputs: `out/` (collections JSON + deliverables + pipeline report) and
 `demo/` (self-contained static pages with an evidence copy — zip it, host it,
 scan the QR).
 
+## Web app (demo front door)
+
+```bash
+.venv/bin/python app.py                 # http://localhost:8877 (QR code on the page)
+.venv/bin/python app.py --port 9000     # custom port
+```
+
+Drop files on the page (works on a phone via the QR, on the same Wi-Fi): the
+pipeline classifies them, explains their relevancy in plain words, and
+cross-references part numbers against the evidence graph (which AMB input a
+supplier document evidences). The Collections review tab lets a human flip
+`verified` on any record — written to disk with reviewer name and timestamp,
+per the sponsor's human-in-the-loop requirement. "Re-run full pipeline"
+rebuilds everything live in ~1s.
+
+
 ## Stages
 
 | Stage | What | Where |

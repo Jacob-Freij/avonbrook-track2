@@ -1,5 +1,5 @@
 {
- "generated_utc": "2026-11-28T22:21:58+00:00",
+ "generated_utc": "2026-11-29T02:48:30+00:00",
  "data_room": "/Users/jacobfreijcamacho/Downloads/99_Misc_extract",
  "files_seen": 193,
  "collections": {
@@ -17,7 +17,7 @@
   "email": 18
  },
  "llm": {
-  "enabled": false,
+  "enabled": true,
   "model": "glm-5.3",
   "calls": 0,
   "failures": 0
