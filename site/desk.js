@@ -58,6 +58,22 @@ async function boot() {
   $("#hs-other").addEventListener("click", () => hsDecision(false));
   setLang(lang);
   render(location.hash.replace("#", "") || "AMB-220");
+  wireLocalBridge();
+}
+
+/* If we're running beside the live ingest backend (localhost preview), make the
+   drop-zone button jump to the real uploader instead of doing nothing. On
+   hosted/static (Vercel) the probe fails and the honest note stays. */
+async function wireLocalBridge() {
+  try {
+    const r = await fetch("/api/state", { method: "GET" });
+    if (!r.ok) return;
+    const btn = $("#choose");
+    btn.textContent = "Open the live ingest desk →";
+    btn.style.fontSize = "13.5px";
+    btn.addEventListener("click", () => { location.href = "/"; });
+    $("#dzn").textContent = "Local preview: file ingest (drag a folder, drop a .zip, OCR) runs on the home page.";
+  } catch (e) { /* hosted: no backend, keep the static note */ }
 }
 
 function setLang(l) {
