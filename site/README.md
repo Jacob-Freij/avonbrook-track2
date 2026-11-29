@@ -33,14 +33,17 @@ There are no API keys to revoke: the hosted engine is deterministic and stateles
 (uploads are read in memory, never stored).
 
 ## Hosted vs demo-table differences (by design)
-- **OCR:** the hosted engine can't read scans (serverless has no OCR helper) — scans are
-  flagged "needs OCR", never guessed at. The laptop desk runs macOS Vision OCR.
-- **Folder builds / certification pages:** the big pipeline (triage → collections →
-  CUSMA tracker + passport regeneration) runs at the demo table, not on Vercel.
-- **Approvals:** hosted verify flips persist per warm instance only; the laptop desk
-  persists them to disk.
-- **Uploads:** the site posts ~2.5 MB per request (Vercel body cap is 4.5 MB);
-  a whole .zip under that cap is unpacked server-side (nested zips included).
+- **The whole demo now runs hosted** — no laptop needed: any file from a phone, whole
+  folders (.zip up to ~250 MB unzipped **in the browser**, streamed in 2.5 MB chunks),
+  plus the full-run report at `/report.html` (153 records with provenance, 41 OCR'd
+  scans, all 10 fired checks).
+- **OCR of NEW uploads:** the hosted engine can't OCR scans (serverless) — they are
+  flagged "needs OCR", never guessed at. The 41 example-data scans were read on the
+  build machine; their records appear on the report page.
+- **Derived data only:** the hosted site carries pipeline-derived values + provenance
+  references — never the source documents (the dataset may not be redistributed).
+- **Approvals:** hosted verify flips persist per warm instance only (/tmp); the approvals
+  log on the desk merges them with the shipped run's approvals.
 
 ## After the pipeline re-runs on the laptop
 ```bash

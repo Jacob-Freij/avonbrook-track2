@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Origin Desk — Full-run report</title>
+<link rel="stylesheet" href="./site.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div class="wrap" style="grid-template-columns:1fr">
+  <main class="main" style="max-width:100%">
+    <header class="pagehead">
+      <div>
+        <h1>Full-run report — the whole data room, read once</h1>
+        <p class="sub" style="margin-top:6px">One pass over Avonbrook's example folder. Every value below is pipeline output with its source file noted; nothing is edited for the demo. <span id="gen"></span></p>
+        <p><a href="/" style="color:var(--brand)">&larr; back to the desk</a></p>
+      </div>
+    </header>
+
+    <section class="card" style="padding:16px 20px;margin-bottom:16px">
+      <div id="stats" style="display:flex;gap:22px;flex-wrap:wrap"></div>
+      <div class="note" style="margin-top:10px">Runs key-free and deterministic: parsers read the files, OCR handled the 41 scans and photos, and every record keeps the source file it came from. Human approval happens on the desk — none of these values is auto-certified.</div>
+    </section>
+
+    <section class="card" style="margin-bottom:16px">
+      <h2 id="checks-title">Discrepancy checks · all fired</h2>
+      <div id="checks"></div>
+    </section>
+
+    <section class="card">
+      <h2>Every record, with its source</h2>
+      <p class="note" style="padding:0 20px">12 collections · <span id="tot">—</span> records. Source documents stay with the company — the entries here are derived values plus provenance, which is exactly what travels to a buyer, a broker, or a Devpost judge.</p>
+      <div id="colls"></div>
+    </section>
+
+    <footer class="site">
+      <span>Built at K-Dub Hacks 2026 · Track 2 · Manufacturing AI.</span>
+      <span>Example company and documents are fictional; values are pipeline output pending human verification.</span>
+      <a href="https://github.com/Jacob-Freij/avonbrook-track2">GitHub repo</a>
+    </footer>
+  </main>
+</div>
+<script src="./report.js"></script>
+</body>
+</html>

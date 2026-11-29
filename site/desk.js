@@ -130,6 +130,7 @@ function loadIngestLS() {
       $("#ingest").style.display = "";
       $("#dzstat").textContent = "showing your last upload (kept in this browser only)";
       renderIngest();
+      renderBuildSummary();
     }
   } catch (e) { }
 }
@@ -147,14 +148,18 @@ function chunkByBytes(files, cap = 2500000) {
 }
 
 async function ingestFiles(files) {
-  files = files.filter(f => f && (f.size || 0) < 40 * 1024 * 1024);
+  files = files.filter(f => f && (f.size || 0) < 260 * 1024 * 1024);
   if (!files.length) return;
   $("#ingest").style.display = "";
-  $("#dzstat").textContent = `reading ${files.length} file(s)…`;
+  $("#dzstat").textContent = "reading…";
   ingestItems = [];
+  // browser-side unzip so any phone can feed the desk a whole folder (.zip up to ~250MB)
+  files = await expandZips(files, n => { $("#dzstat").textContent = `unpacking zip… ${n}`; });
+  files = files.filter(f => f && (f.size || 0) < 40 * 1024 * 1024);
   const chunks = chunkByBytes(files);
   let done = 0;
   for (const chunk of chunks) {
+    $("#dzstat").textContent = `reading ${done} / ${files.length} — results below`;
     const fd = new FormData();
     for (const f of chunk) fd.append("files", f, f.name);
     try {
@@ -169,6 +174,83 @@ async function ingestFiles(files) {
     saveIngestLS();
   }
   ingestShowAll = false;
+  renderBuildSummary();
+}
+
+/* JSZip: expand archives in the browser (Office files are never archives — server parses those;
+   here we only unpack true .zip uploads, keeping folder paths in the file name). */
+const OFFICE = /\.(xlsx|xlsm|docx|pptx|odt|ods|odp)$/i;
+async function expandZips(files, onTick) {
+  if (typeof JSZip === "undefined") return files;
+  const out = [];
+  for (const f of files) {
+    if (!/\.zip$/i.test(f.name) || OFFICE.test(f.name)) { out.push(f); continue; }
+    let zip;
+    try { zip = await JSZip.loadAsync(f); } catch (e) {
+      out.push(f);  // let the server take a shot at it
+      continue;
+    }
+    let n = 0;
+    const inner = [];
+    const names = Object.keys(zip.files);
+    for (const name of names) {
+      const ent = zip.files[name];
+      if (ent.dir || name.startsWith("__MACOSX") || /(^|\/)\.DS_Store$/.test(name)) continue;
+      if (inner.length >= 2000) break;
+      const blob = await ent.async("blob");
+      if (blob.size > 3.5 * 1024 * 1024) {
+        ingestItems.push({ name: name, error: "skipped in this hosted pass: single file over the 4.5 MB serverless request cap" });
+        continue;
+      }
+      inner.push(new File([blob], name, { type: blob.type }));
+      onTick(++n);
+    }
+    out.push(...inner);
+  }
+  return out;
+}
+
+/* client-side "build" moment: the shape of a certification pass over whatever was uploaded */
+function renderBuildSummary() {
+  const n = ingestItems.length;
+  if (!n) { $("#buildsum").style.display = "none"; return; }
+  const items = ingestItems.filter(r => !r.error || r.category);
+  const cats = {};
+  items.forEach(r => { const g = groupOf(r); cats[g] = (cats[g] || 0) + 1; });
+  const cnt = f => items.filter(f).length;
+  const refusal = cnt(r => /REFUSAL/.test(r.category || ""));
+  const pii = cnt(r => /PII/.test(r.category || ""));
+  const noise = cnt(r => /noise/.test(r.category || ""));
+  const dups = cnt(r => r.duplicate_of);
+  const known = cnt(r => r.recognized_in_corpus);
+  const scans = cnt(r => r.needs_ocr);
+  const parts = new Set();
+  items.forEach(r => (r.part_matches || []).forEach(p => parts.add(p.used_in || p.part)));
+  const suppliers = new Set();
+  items.forEach(r => r.supplier_or_customer && suppliers.add(r.supplier_or_customer));
+  const mins = items.reduce((a, r) => a + np((COST_PER_DOC[groupOf(r)] || [10, 20])[0]), 0);
+  const minsHi = items.reduce((a, r) => a + np((COST_PER_DOC[groupOf(r)] || [10, 20])[1]), 0);
+  function np(x) { return x; }
+  const dur = s => s > 90 ? `${(s / 60).toFixed(1)} h` : `${s} min`;
+
+  $("#buildtitle").textContent = `Instant build — ${n} file${n - 1 ? "s" : ""} organized`;
+  $("#buildbody").innerHTML = `
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 2px">
+      ${Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([g, c]) =>
+        `<a class="tagline medium" href="#/category/${encodeURIComponent(g)}" style="text-decoration:none">${esc(g)} · ${c}</a>`).join("")}
+    </div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px">
+      ${refusal ? `<span class="note">⚠️ <b>${refusal}</b> origin refusal${refusal - 1 ? "s" : ""} caught</span>` : ""}
+      ${pii ? `<span class="note">🔐 <b>${pii}</b> PII file${pii - 1 ? "s" : ""} blocked from the corpus</span>` : ""}
+      ${noise ? `<span class="note">🗄️ <b>${noise}</b> parked as noise</span>` : ""}
+      ${dups ? `<span class="note">🧾 <b>${dups}</b> duplicate${dups - 1 ? "s" : ""} flagged</span>` : ""}
+      ${known ? `<span class="note">✅ <b>${known}</b> recognized from the live corpus</span>` : ""}
+      ${scans ? `<span class="note">📷 <b>${scans}</b> scan${scans - 1 ? "s" : ""} flagged for OCR (honest — no OCR on this hosted pass)</span>` : ""}
+      ${parts.size ? `<span class="note">🔩 parts touched: <span class="mono">${esc([...parts].slice(0, 6).join(", "))}${parts.size > 6 ? "…" : ""}</span></span>` : ""}
+      ${suppliers.size ? `<span class="note">🤝 parties: ${esc([...suppliers].slice(0, 3).join(" · "))}${suppliers.size > 3 ? "…" : ""}</span>` : ""}
+    </div>`;
+  $("#buildnote").innerHTML = `By hand this sorting pass is roughly <b class="mono">${dur(mins)}–${dur(minsHi)}</b> of trained review (<span class="mono">≈ CAD ${Math.round(mins / 60 * CLERK_RATE)}–${Math.round(minsHi / 60 * CLERK_RATE)}</span> at ~$${CLERK_RATE}/h) — the desk just did it while you watched. Scans and photos on a phone demo are flagged for OCR rather than guessed at; the certified tracker and passport build from the full machine pipeline — <a href="/report.html" style="color:var(--brand)">see the full-run report</a> for the complete example run (193 files → 153 records + 2 honestly rejected, all 10 checks fired).`;
+  $("#buildsum").style.display = "";
 }
 
 function renderIngest() {

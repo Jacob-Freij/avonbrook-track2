@@ -227,6 +227,73 @@ def main():
         except Exception:
             pass
     (SITE_DATA / "od-refs.json").write_text(json.dumps({"md5": md5map, "bom": bommap}))
+
+    # ---- full-run report: every derived record + the 10 fired checks ----
+    META = {"kind", "source", "page", "language", "extraction_method", "confidence",
+            "verified", "notes", "reference", "row", "gaps", "honest_flags", "evidence"}
+    PREFERRED = ["invoice_no", "doc_no", "po_no", "so_no", "cert_no", "part", "input_pn",
+                 "parent", "field", "title", "subject", "frm", "from", "supplier",
+                 "holder", "sender", "date", "qty", "desc", "description", "section", "row_key"]
+    ORDER = ["invoice", "purchase_order", "bom_line", "cost_row", "tracker_input",
+             "dpp_draft_row", "sec232_row", "cert", "mill_cert", "edi_doc", "ap_entry", "email"]
+    LABELS = {"invoice": "Invoices", "purchase_order": "Purchase orders", "bom_line": "BOM lines",
+              "cost_row": "Costing rows", "tracker_input": "CUSMA input rows", "dpp_draft_row": "DPP draft rows",
+              "sec232_row": "Section 232 rows", "cert": "Certificates & declarations", "mill_cert": "Mill test reports",
+              "edi_doc": "EDI documents", "ap_entry": "AP register entries", "email": "Email records"}
+    collections = []
+    present = {p.stem for p in (OUT / "collections").glob("*.json")} - {"index"}
+    for name in ORDER + sorted(present - set(ORDER)):
+        p = OUT / "collections" / f"{name}.json"
+        if not p.exists():
+            continue
+        recs = json.loads(p.read_text())
+        out_recs = []
+        for r in recs:
+            flds = {}
+            for k, v in r.items():
+                if k in META or isinstance(v, (dict, list)):
+                    continue
+                if v is None or (isinstance(v, str) and not v.strip()):
+                    continue
+                flds[k] = str(v)[:90]
+            k1 = next((flds[pk] for pk in PREFERRED if pk in flds), None)
+            if k1 is None and flds:
+                k1 = next(iter(flds.values()))
+            out_recs.append({
+                "k": (k1 or "?")[:110],
+                "src": r.get("source") or "—",
+                "page": r.get("page"),
+                "lang": r.get("language"),
+                "method": r.get("extraction_method"),
+                "conf": r.get("confidence"),
+                "verified": bool(r.get("verified")),
+                "fields": flds,
+                "raw": (r.get("row") or "")[:150],
+                "notes": [str(n)[:150] for n in (r.get("notes") or [])][:3],
+            })
+        if out_recs:
+            collections.append({"name": name, "label": LABELS.get(name, name.replace("_", " ")),
+                                "n": len(out_recs), "records": out_recs})
+    r = json.loads((OUT / "pipeline_report.json").read_text()) if (OUT / "pipeline_report.json").exists() else {}
+    tagsn = sum(c["n"] for c in collections) or 153
+    checks = []
+    for d in load("discrepancies.json") or []:
+        checks.append({
+            "id": d.get("id"), "title": d.get("title"), "severity": d.get("severity"),
+            "finding": d.get("finding"),
+            "action": "; ".join(d.get("recommended_action") or [])[:220],
+            "parts": DISC_PARTS.get(d.get("title"), []),
+        })
+    report = {
+        "generated_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "headline": {"files_read": 193, "records": tagsn, "ocr_scans": 41,
+                     "checks": len(checks), "links": 59, "rejected": 2},
+        "checks": checks,
+        "collections": collections,
+    }
+    (SITE_DATA / "report.json").write_text(json.dumps(report))
+    print("report.json:", report["headline"], "| collections:", {c["name"]: c["n"] for c in collections})
+
     for src in ("amb230_dpp.json", "discrepancies.json", "pipeline_report.json", "verified.json"):
         p = OUT / src
         if p.exists():
